@@ -1,9 +1,14 @@
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CLASSES, decodeEquity, freqOf, positionNames, rangePct, reviewHand, spotKey,
   type Equity, type PreflopHand, type PushFoldData, type Review,
 } from '../../src/shared/pushfold';
+import { PfQuizCard, PreflopChartView, PreflopPlay } from './StudyPreflop';
+import { POST_LABELS, PostCard, PostflopPlay, postTitle } from './StudyPostflop';
+import type { PostQuiz } from '../../src/shared/postflop';
+import { PF_SCENARIO_INFO, type PfQuiz, type PfScenario } from '../../src/shared/preflop';
 import {
   ACTION_LABEL, DAILY_COUNT, LEVEL_INFO, SIZE_INFO, STACK_INFO, TYPE_INFO, dailyQuizzes, generateQuiz,
   type Quiz, type QuizAction, type QuizFilter, type QuizLevel, type QuizType, type StackBand, type TableSize,
@@ -41,19 +46,67 @@ const GRID = startingGrid();
 
 type Tab = 'daily' | 'quiz' | 'mine' | 'review' | 'chart';
 
+type Category = 'push' | 'preflop' | 'post';
+const CATEGORIES: { key: Category; icon: string; title: string; desc: string }[] = [
+  { key: 'preflop', icon: '🃏', title: '프리플랍 레이즈·3벳', desc: '오픈할지, 오픈을 받았을 때 폴드·콜·3벳 중 무엇을 할지 (100BB, 차트 비율로 채점)' },
+  { key: 'push', icon: '💥', title: '올인 상황 (토너먼트 숏스택)', desc: '토너먼트 20BB 이하에서 올인할지, 올인을 받았을 때 콜할지 (칩 EV 내시 균형 계산)' },
+  { key: 'post', icon: '🂠', title: '플랍·턴·리버', desc: '앞선 액션과 상대 범위를 보고 올인에 콜이 +EV인지 판단 (정확한 에퀴티 계산)' },
+];
+
+function QuizHub({ D, E, retry, clearRetry, post }: {
+  D: PushFoldData; E: Equity; retry: { cat: Category; q: unknown } | null; clearRetry: () => void; post: ReactNode;
+}) {
+  const [cat, setCat] = useState<Category | null>(() => retry?.cat ?? ((localStorage.getItem('moker_quiz_cat') as Category | null) || null));
+  useEffect(() => {
+    if (retry) setCat(retry.cat);
+  }, [retry]);
+  const choose = (c: Category | null) => {
+    setCat(c);
+    if (c) localStorage.setItem('moker_quiz_cat', c);
+    else localStorage.removeItem('moker_quiz_cat');
+    clearRetry();
+  };
+  if (!cat)
+    return (
+      <div className="cat-pick">
+        {CATEGORIES.map((c) => (
+          <button key={c.key} className="cat-card" onClick={() => choose(c.key)}>
+            <span className="ic">{c.icon}</span>
+            <b>{c.title}</b>
+            <span>{c.desc}</span>
+          </button>
+        ))}
+      </div>
+    );
+  const info = CATEGORIES.find((c) => c.key === cat)!;
+  return (
+    <>
+      <button className="cat-back" onClick={() => choose(null)}>← 카테고리 <b>{info.icon} {info.title}</b></button>
+      {cat === 'push' ? (
+        <QuizPlay D={D} E={E} retry={retry?.cat === 'push' ? (retry.q as Quiz) : null} clearRetry={clearRetry} />
+      ) : cat === 'preflop' ? (
+        <PreflopPlay retry={retry?.cat === 'preflop' ? (retry.q as PfQuiz) : null} clearRetry={clearRetry} />
+      ) : (
+        post
+      )}
+    </>
+  );
+}
+
 export default function Study() {
-  const [tab, setTab] = useState<Tab>('daily');
-  const [retry, setRetry] = useState<Quiz | null>(null);
+  const [tab, setTab] = useState<Tab>('quiz');
+  const [retry, setRetry] = useState<{ cat: Category; q: unknown } | null>(null);
+  const [chartKind, setChartKind] = useState<'preflop' | 'push'>('preflop');
   const { data, error } = useCharts();
   return (
     <main className="page study">
       <div className="study-head">
-        <h2>프리플랍 공부</h2>
-        <p>20BB 이하 올인/폴드 상황의 GTO(칩 EV 내시 균형) 기준으로 연습하고, 실전 핸드를 복기합니다.</p>
+        <h2>포커 공부</h2>
+        <p>프리플랍 레이즈·3벳, 숏스택 올인, 플랍 이후 판단을 문제로 연습하고 실전 핸드를 복기합니다.</p>
       </div>
       <div className="seg study-tabs">
-        <button className={tab === 'daily' ? 'on' : ''} onClick={() => setTab('daily')}>🏆 챌린지</button>
         <button className={tab === 'quiz' ? 'on' : ''} onClick={() => setTab('quiz')}>문제 풀기</button>
+        <button className={tab === 'daily' ? 'on' : ''} onClick={() => setTab('daily')}>🏆 챌린지</button>
         <button className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>내 기록</button>
         <button className={tab === 'review' ? 'on' : ''} onClick={() => setTab('review')}>실전 복기</button>
         <button className={tab === 'chart' ? 'on' : ''} onClick={() => setTab('chart')}>차트</button>
@@ -62,16 +115,31 @@ export default function Study() {
       {!data ? (!error && <div className="empty">불러오는 중…</div>) : tab === 'daily' ? (
         <DailyChallenge D={data.D} E={data.E} />
       ) : tab === 'quiz' ? (
-        <QuizPlay D={data.D} E={data.E} retry={retry} clearRetry={() => setRetry(null)} />
+        <QuizHub D={data.D} E={data.E} retry={retry} clearRetry={() => setRetry(null)} post={<PostflopSlot retry={retry?.cat === 'post' ? retry.q : null} clearRetry={() => setRetry(null)} />} />
       ) : tab === 'mine' ? (
-        <QuizHistory D={data.D} onRetry={(q) => { setRetry(q); setTab('quiz'); }} />
+        <QuizHistory D={data.D} onRetry={(cat, q) => { setRetry({ cat, q }); setTab('quiz'); }} />
       ) : tab === 'review' ? (
         <RealReview D={data.D} E={data.E} />
       ) : (
-        <ChartView D={data.D} />
+        <>
+          <div className="seg">
+            <button className={chartKind === 'preflop' ? 'on' : ''} onClick={() => setChartKind('preflop')}>프리플랍 (오픈·3벳)</button>
+            <button className={chartKind === 'push' ? 'on' : ''} onClick={() => setChartKind('push')}>올인/폴드 (토너먼트)</button>
+          </div>
+          {chartKind === 'preflop' ? <PreflopChartView /> : <ChartView D={data.D} />}
+        </>
       )}
     </main>
   );
+}
+
+// ------------------------------------------------------------------ postflop (filled in by StudyPostflop)
+
+function PostflopSlot({ retry, clearRetry }: { retry: unknown; clearRetry: () => void }) {
+  return <PostflopPlay retry={retry} clearRetry={clearRetry} />;
+}
+function PostCardSlot({ quiz, answer }: { quiz: unknown; answer: string }) {
+  return <PostCard quiz={quiz as PostQuiz} answer={answer} />;
 }
 
 // ------------------------------------------------------------------ daily challenge
@@ -367,6 +435,7 @@ function QuizCard({ quiz: q, answer, D }: { quiz: Quiz; answer: QuizAction | nul
   return (
     <div className="quiz-card">
       <div className="quiz-badges">
+        <span className="qb game-mtt">토너먼트</span>
         {q.type && TYPE_INFO[q.type] && <span className="qb type">{TYPE_INFO[q.type].label}</span>}
         {q.level && <span className={`qb lv-${q.level}`}>{LEVEL_INFO[q.level].label}</span>}
       </div>
@@ -403,8 +472,30 @@ function QuizCard({ quiz: q, answer, D }: { quiz: Quiz; answer: QuizAction | nul
       {answer && (
         <div className={`quiz-result ${ok ? 'ok' : 'bad'}`}>
           <div className="verdict">{ok ? '✅ 정답' : '❌ 오답'} · GTO: <b>{q.best === 'either' ? '둘 다 가능' : ACTION_LABEL[q.best]}</b></div>
+          {(() => {
+            const play = q.kind === 'open' ? 'shove' : 'call';
+            const f = Number(range[CLASSES.indexOf(q.cls)] ?? 0) / 9;
+            const freq: Record<string, number> = { fold: 1 - f, [play]: f };
+            const evOf: Record<string, number> = { fold: 0, [play]: q.ev };
+            const bestEv = Math.max(0, q.ev);
+            return (
+              <div className="gto-freq">
+                {q.options.map((o) => {
+                  const loss = bestEv - evOf[o]!;
+                  return (
+                    <div key={o} className={`gf ${o === answer ? 'mine' : ''}`}>
+                      <span className="gf-l">{ACTION_LABEL[o]}{o === answer ? ' (내 선택)' : ''}</span>
+                      <span className="gf-bar"><i className={o === 'fold' ? 'fold' : 'play'} style={{ width: `${Math.round(freq[o]! * 100)}%` }} /></span>
+                      <span className="gf-v">GTO {Math.round(freq[o]! * 100)}%</span>
+                      <span className={`gf-loss ${loss < 0.005 ? 'zero' : ''}`}>{loss < 0.005 ? '손실 없음' : `−${loss.toFixed(2)}BB`}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
           <p>
-            <b>{q.cls}</b>({q.cls.endsWith('s') ? '수딧' : q.cls.endsWith('o') ? '오프수딧' : '포켓 페어'})로 {playLabel}하면{' '}
+            <b>{q.cls}</b>({q.cls.endsWith('s') ? '수딧' : q.cls.endsWith('o') ? '오프수트' : '포켓 페어'})로 {playLabel}하면{' '}
             <b className={q.ev > 0 ? 'pos' : 'neg'}>{q.ev > 0 ? '+' : ''}{q.ev.toFixed(2)}BB</b>, 폴드하면 0BB입니다.
             {q.ev > 0 ? ` ${playLabel}이 평균 ${q.ev.toFixed(2)}BB 이득입니다.` : ` ${playLabel}하면 평균 ${(-q.ev).toFixed(2)}BB 손해입니다.`}
           </p>
@@ -449,7 +540,7 @@ interface Attempt {
 }
 interface KindStat {
   kind: string;
-  type: QuizType | null;
+  type: string | null;
   level: QuizLevel | null;
   n: number;
   ok: number;
@@ -457,7 +548,7 @@ interface KindStat {
   todayOk: number;
 }
 
-function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (q: Quiz) => void }) {
+function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category, q: unknown) => void }) {
   const [filter, setFilter] = useState<'all' | 'wrong' | 'right'>('all');
   const [items, setItems] = useState<Attempt[] | null>(null);
   const [stats, setStats] = useState<KindStat[]>([]);
@@ -489,11 +580,12 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (q: Quiz) => vo
       <div className="qhist-kpis">
         <div><span>전체</span><b>{tot ? Math.round((ok / tot) * 100) : 0}%</b><i>{ok}/{tot}문제</i></div>
         <div><span>최근 24시간</span><b>{today ? Math.round((todayOk / today) * 100) : 0}%</b><i>{todayOk}/{today}문제</i></div>
-        {(['open', 'vsShove'] as const).map((k) => {
-          const s = byKind(k);
+        {([['preflop', '프리플랍'], ['push', '올인 상황'], ['post', '플랍 이후']] as const).map(([k, label]) => {
+          const rows = k === 'push' ? stats.filter((x) => x.kind === 'open' || x.kind === 'vsShove') : stats.filter((x) => x.kind === k);
+          const s = rows.length ? { n: rows.reduce((t, x) => t + x.n, 0), ok: rows.reduce((t, x) => t + x.ok, 0) } : byKind('__none');
           return (
             <div key={k}>
-              <span>{k === 'open' ? '먼저 올인/폴드' : '올인에 콜/폴드'}</span>
+              <span>{label}</span>
               <b>{s?.n ? Math.round((s.ok / s.n) * 100) : 0}%</b>
               <i>{s?.ok ?? 0}/{s?.n ?? 0}문제</i>
             </div>
@@ -504,10 +596,14 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (q: Quiz) => vo
         <div className="qhist-break">
           <div>
             <b>유형별 정답률</b>
-            {(Object.keys(TYPE_INFO) as QuizType[]).map((t) => {
+            {[
+              ...(Object.keys(PF_SCENARIO_INFO) as PfScenario[]).map((t) => [t, PF_SCENARIO_INFO[t].label] as const),
+              ...(Object.keys(TYPE_INFO) as QuizType[]).map((t) => [t, TYPE_INFO[t].label] as const),
+              ...Object.entries(POST_LABELS),
+            ].map(([t, label]) => {
               const rows = stats.filter((s) => s.type === t);
               const n = rows.reduce((a, s) => a + s.n, 0), k = rows.reduce((a, s) => a + s.ok, 0);
-              return n ? <Bar key={t} label={TYPE_INFO[t].label} n={n} ok={k} /> : null;
+              return n ? <Bar key={t} label={label} n={n} ok={k} /> : null;
             })}
           </div>
           <div>
@@ -530,6 +626,32 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (q: Quiz) => vo
       ) : (
         <div className="qhist-list">
           {items.map((a) => {
+            const anyQ = a.quiz as unknown as { category?: string };
+            if (anyQ.category === 'preflop' || anyQ.category === 'post') {
+              const pq = a.quiz as unknown as PfQuiz;
+              const cat = anyQ.category as Category;
+              const pf = cat === 'preflop';
+              const optLabel = (k: string) => (pf ? pq.options.find((o) => o.key === k)?.label ?? k : ({ call: '콜', fold: '폴드' } as Record<string, string>)[k] ?? k);
+              return (
+                <div key={a.id} className={`qrow ${a.correct ? 'ok' : 'bad'}`}>
+                  <button className="qrow-head" onClick={() => setOpen(open === a.id ? null : a.id)}>
+                    <span className="mark">{a.correct ? '✅' : '❌'}</span>
+                    <span className="cards">{pq.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
+                    <span className="what">
+                      <b>{pf ? `${pq.game === 'mtt' ? '토너' : '캐시'} · ${pq.players}명 · ${pq.stack}BB · ${pq.hero} · ${PF_SCENARIO_INFO[pq.scenario].label}` : postTitle(a.quiz)}</b>
+                      <i><span className="nw">내 답 {optLabel(a.answer)}</span> / <span className="nw">GTO {optLabel(pq.best)}</span></i>
+                    </span>
+                    <span className="when">{timeAgo(a.createdAt)}</span>
+                  </button>
+                  {open === a.id && (
+                    <div className="qrow-body">
+                      {pf ? <PfQuizCard quiz={pq} answer={a.answer} /> : <PostCardSlot quiz={a.quiz} answer={a.answer} />}
+                      <button className="btn btn-block" onClick={() => onRetry(cat, a.quiz)}>이 문제 다시 풀기</button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             const q = a.quiz;
             const hero = q.seats[q.heroIdx]!;
             return (
@@ -539,14 +661,14 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (q: Quiz) => vo
                   <span className="cards">{q.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
                   <span className="what">
                     <b>{q.spot.players}명 · {q.spot.stack}BB · {hero.pos}{q.type && TYPE_INFO[q.type] ? ` · ${TYPE_INFO[q.type].label}` : ''}{q.level ? ` · ${LEVEL_INFO[q.level].label}` : ''}</b>
-                    <i>{q.kind === 'open' ? '먼저 올인/폴드' : `${q.seats[q.shoverIdx!]!.pos} 올인에 대응`} · 내 답 {ACTION_LABEL[a.answer]} / GTO {q.best === 'either' ? '둘 다' : ACTION_LABEL[q.best]}</i>
+                    <i>{q.kind === 'open' ? '먼저 올인/폴드' : `${q.seats[q.shoverIdx!]!.pos} 올인에 대응`} · <span className="nw">내 답 {ACTION_LABEL[a.answer]}</span> / <span className="nw">GTO {q.best === 'either' ? '둘 다' : ACTION_LABEL[q.best]}</span></i>
                   </span>
                   <span className="when">{timeAgo(a.createdAt)}</span>
                 </button>
                 {open === a.id && (
                   <div className="qrow-body">
                     <QuizCard quiz={q} answer={a.answer} D={D} />
-                    <button className="btn btn-block" onClick={() => onRetry(q)}>이 문제 다시 풀기</button>
+                    <button className="btn btn-block" onClick={() => onRetry('push', q)}>이 문제 다시 풀기</button>
                   </div>
                 )}
               </div>
@@ -662,9 +784,10 @@ function ChartView({ D }: { D: PushFoldData }) {
         </label>
       </div>
       <div className="seg">
-        <button className={mode === 'open' ? 'on' : ''} onClick={() => setMode('open')}>먼저 올인 (앞에서 모두 폴드)</button>
+        <button className={mode === 'open' ? 'on' : ''} onClick={() => setMode('open')}>먼저 올인</button>
         <button className={mode === 'call' ? 'on' : ''} onClick={() => setMode('call')}>올인에 콜</button>
       </div>
+      {<>
       {mode === 'call' && (
         <div className="cv-pos">
           <span>올인한 자리</span>
@@ -690,6 +813,7 @@ function ChartView({ D }: { D: PushFoldData }) {
           <p className="muted cv-note">색이 진할수록 그 핸드를 올인/콜하는 빈도가 높습니다. 칩 EV 기준이며, 올인에는 최대 한 명만 콜한다고 가정한 표준 근사 모델입니다.</p>
         </>
       )}
+      </>}
     </div>
   );
 }

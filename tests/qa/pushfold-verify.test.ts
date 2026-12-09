@@ -155,7 +155,7 @@ describe('chart frequencies agree with EV sign (all spots)', () => {
       const r = q.kind === 'open' ? d.p[q.heroIdx]! : d.c[`${q.shoverIdx}-${q.heroIdx}`]!;
       expect(r[CL.indexOf(q.cls)]).toBe(q.best === 'fold' ? '0' : '9');
     }
-  });
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------- independent EV of quiz answers

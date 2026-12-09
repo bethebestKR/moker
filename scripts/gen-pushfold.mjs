@@ -125,7 +125,7 @@ function equityPair(i, j, n, rand) {
 }
 
 // ---------------------------------------------------------------- push/fold solver
-function solve(EQ, W, P, S, ante, iters = 600) {
+function solve(EQ, W, P, S, ante, iters = P <= 2 ? 1500 : P <= 5 ? 3000 : 5000) {
   const N = 169;
   const posts = Array.from({ length: P }, (_, i) => ante + (P === 2 ? (i === 0 ? 0.5 : 1) : i === P - 2 ? 0.5 : i === P - 1 ? 1 : 0));
   const dead = posts.reduce((a, b) => a + b, 0);
@@ -150,7 +150,8 @@ function solve(EQ, W, P, S, ante, iters = 600) {
   };
 
   for (let t = 0; t < iters; t++) {
-    const step = 1 / (t + 2);
+    // linear averaging (iteration t weighted by t): forgets the poor early iterations much faster than 1/t
+    const step = 2 / (t + 2);
     // callers best-respond to shovers
     for (let i = 0; i < P - 1; i++)
       for (let j = i + 1; j < P; j++) {

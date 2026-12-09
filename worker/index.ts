@@ -1,3 +1,4 @@
+import { validateChart, type PfChart } from '../src/shared/preflop';
 import { validateConfig, type HandRecord, type TableConfig } from '../src/shared/types';
 import {
   changePoints, err, hashPassword, json, randomId, timingSafeEqual, tokenFrom, userFromToken,
@@ -177,7 +178,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   // ---------- study quiz ----------
   if (path === '/study/attempts' && method === 'POST') {
     const raw = await req.text();
-    if (raw.length > 6000) return err('too large');
+    if (raw.length > 8000) return err('too large');
     let body: { quiz?: { kind?: string; options?: string[]; best?: string }; answer?: string };
     try {
       body = JSON.parse(raw);
@@ -186,10 +187,26 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     }
     const q = body.quiz;
     const answer = String(body.answer ?? '');
-    if (!q || !Array.isArray(q.options) || !q.options.includes(answer) || (q.kind !== 'open' && q.kind !== 'vsShove')) return err('잘못된 답안');
-    const correct = q.best === 'either' || q.best === answer ? 1 : 0;
+    let correct: number;
+    let kind: string;
+    const anyQ = q as { category?: string; options?: unknown[]; freqs?: Record<string, number>; best?: string; scenario?: string; type?: string };
+    if (anyQ?.category === 'preflop') {
+      // options are {key,label}; graded by the chart frequency of the chosen action
+      const keys = (anyQ.options as { key: string }[]).map((o) => o?.key);
+      if (!keys.includes(answer) || !anyQ.freqs) return err('잘못된 답안');
+      correct = answer === anyQ.best || (anyQ.freqs[answer] ?? 0) >= 0.5 ? 1 : 0;
+      kind = 'preflop';
+    } else if (anyQ?.category === 'post') {
+      if (!Array.isArray(anyQ.options) || !anyQ.options.includes(answer)) return err('잘못된 답안');
+      correct = anyQ.best === answer ? 1 : 0;
+      kind = 'post';
+    } else {
+      if (!q || !Array.isArray(q.options) || !q.options.includes(answer) || (q.kind !== 'open' && q.kind !== 'vsShove')) return err('잘못된 답안');
+      correct = q.best === 'either' || q.best === answer ? 1 : 0;
+      kind = q.kind;
+    }
     await env.DB.prepare('INSERT INTO quiz_attempts (id, user_id, created_at, correct, answer, kind, quiz) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(randomId(8), user.id, Date.now(), correct, answer, q.kind, JSON.stringify(q))
+      .bind(randomId(8), user.id, Date.now(), correct, answer, kind, JSON.stringify(q))
       .run();
     return json({ correct: !!correct });
   }
@@ -203,7 +220,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
          WHERE user_id = ? AND created_at < ? ${cond} ORDER BY created_at DESC LIMIT 50`,
       ).bind(user.id, before),
       env.DB.prepare(
-        `SELECT kind, json_extract(quiz, '$.type') AS type, json_extract(quiz, '$.level') AS level,
+        `SELECT kind, COALESCE(json_extract(quiz, '$.type'), json_extract(quiz, '$.scenario')) AS type, json_extract(quiz, '$.level') AS level,
            COUNT(*) AS n, COALESCE(SUM(correct), 0) AS ok,
            COALESCE(SUM(created_at > ?), 0) AS today, COALESCE(SUM(CASE WHEN created_at > ? THEN correct END), 0) AS todayOk
          FROM quiz_attempts WHERE user_id = ? GROUP BY kind, type, level`,
@@ -264,6 +281,14 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     ).bind(JSON.stringify(answers), answered, correct, answered >= 10 ? now : null, user.id, day, row!.answers).run();
     if (!res.meta.changes) return err('잠시 후 다시 시도해 주세요', 409);
     return json({ answered, correct, finished: answered >= 10 });
+  }
+
+  // ---------- preflop charts ----------
+  if (path === '/study/charts' && method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT data FROM preflop_charts ORDER BY id').all<{ data: string }>();
+    return new Response(`{"charts":[${results.map((r) => r.data).join(',')}]}`, {
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
   }
 
   if (path === '/history/preflop' && method === 'GET') {
@@ -336,6 +361,29 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
       const salt = randomId(16);
       await env.DB.prepare('UPDATE users SET pass_hash = ?, salt = ? WHERE id = ?').bind(await hashPassword(String(password), salt), salt, String(userId)).run();
       await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(String(userId)).run();
+      return json({ ok: true });
+    }
+    if (path === '/admin/charts' && method === 'POST') {
+      const raw = await req.text();
+      if (raw.length > 400_000) return err('한 번에 너무 많습니다 (차트 20개씩 나눠 주세요)');
+      const body = JSON.parse(raw) as { charts?: PfChart[] };
+      const charts = Array.isArray(body.charts) ? body.charts : [];
+      if (!charts.length || charts.length > 40) return err('차트는 1~40개씩 저장할 수 있습니다');
+      for (const c of charts) {
+        const e = validateChart(c);
+        if (e) return err(`${c?.id ?? '?'}: ${e}`);
+      }
+      const now = Date.now();
+      await env.DB.batch(
+        charts.map((c) =>
+          env.DB.prepare('INSERT INTO preflop_charts (id, data, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+            .bind(c.id, JSON.stringify(c), now, user.id),
+        ),
+      );
+      return json({ saved: charts.length });
+    }
+    if (path.startsWith('/admin/charts/') && method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM preflop_charts WHERE id = ?').bind(decodeURIComponent(path.slice('/admin/charts/'.length))).run();
       return json({ ok: true });
     }
     if (path === '/admin/stats' && method === 'GET') return json(await adminStats(env));

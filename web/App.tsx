@@ -3,6 +3,7 @@ import { fmt } from './api';
 import { useAuth } from './auth';
 import Admin from './pages/Admin';
 import AdminStats from './pages/AdminStats';
+import AdminCharts from './pages/AdminCharts';
 import { DealerHome, DealerRoomPage } from './pages/Dealer';
 import Study from './pages/Study';
 import HandReplay from './pages/HandReplay';
@@ -83,6 +84,7 @@ export default function App() {
         <Route path="/wallet" element={<Wallet />} />
         <Route path="/admin" element={me.isAdmin ? <Admin /> : <Navigate to="/" />} />
         <Route path="/admin/stats" element={me.isAdmin ? <AdminStats /> : <Navigate to="/" />} />
+        <Route path="/admin/charts" element={me.isAdmin ? <AdminCharts /> : <Navigate to="/" />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </Shell>
