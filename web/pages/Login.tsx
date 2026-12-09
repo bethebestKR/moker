@@ -15,7 +15,8 @@ export default function Login() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
-    if (mode === 'register' && password !== password2) return setError('비밀번호가 일치하지 않습니다');
+    if (mode === 'register' && !password2) return setError('아래 "비밀번호 확인" 칸에 비밀번호를 한 번 더 입력해 주세요');
+    if (mode === 'register' && password !== password2) return setError('"비밀번호"와 "비밀번호 확인"이 서로 다릅니다. 두 칸을 똑같이 입력해 주세요');
     setBusy(true);
     try {
       const r = await api<{ token: string; user: Me }>('/' + mode, { username, password });
@@ -53,7 +54,9 @@ export default function Login() {
           {mode === 'register' && (
             <label className="field">
               <span>비밀번호 확인</span>
-              <input className="input" type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
+              <input className="input" type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" placeholder="위 비밀번호를 한 번 더 입력" />
+              {password2 && password !== password2 && <small style={{ color: 'var(--red, #ef4444)' }}>위 비밀번호와 다릅니다</small>}
+              {password2 && password === password2 && <small style={{ color: 'var(--green, #22c55e)' }}>✓ 일치합니다</small>}
             </label>
           )}
           <div className="error-text">{error}</div>
