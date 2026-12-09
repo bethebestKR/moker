@@ -3,6 +3,8 @@ export interface Env {
   TABLE: DurableObjectNamespace<import('./table').TableRoom>;
   DEALER: DurableObjectNamespace<import('./dealer').DealerRoom>;
   ASSETS: Fetcher;
+  /** optional override for the empty-room auto-close delay (local testing) */
+  IDLE_CLOSE_MS?: string;
 }
 
 export interface User {

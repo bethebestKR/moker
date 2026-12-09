@@ -43,7 +43,11 @@ interface Room {
   lastResult: { pots: PotResult[]; at: number } | null;
   log: string[];
   lastDbSync: string;
+  /** when the last connection dropped; the room auto-closes after IDLE_CLOSE_MS with nobody connected */
+  emptySince?: number | null;
 }
+
+export const IDLE_CLOSE_MS = 10 * 60_000;
 
 interface Attachment {
   userId: string;
@@ -84,7 +88,7 @@ export class TableRoom extends DurableObject<Env> {
         gs: newGame(config.maxSeats), extras: {}, blinds, level: 0, levelEndsAt: null,
         actionDeadline: null, deadlineKey: null, usingBank: false, bankStartedAt: null, nextHandAt: null,
         recordedHand: 0, entrants: 0, prizePool: 0, results: [], lastResult: null,
-        log: [`테이블 생성 (방장: ${hostName})`], lastDbSync: '',
+        log: [`테이블 생성 (방장: ${hostName})`], lastDbSync: '', emptySince: Date.now(),
       };
       await this.commit();
     });
@@ -98,6 +102,10 @@ export class TableRoom extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [userId]);
     pair[1].serializeAttachment({ userId, name } satisfies Attachment);
+    if (this.room.emptySince) {
+      this.room.emptySince = null;
+      await this.ctx.storage.put('room', this.room);
+    }
     this.send(pair[1], { t: 'state', state: this.view(userId) });
     // connection status changed
     this.broadcast();
@@ -128,11 +136,31 @@ export class TableRoom extends DurableObject<Env> {
     try {
       ws.close();
     } catch {}
-    this.broadcast();
+    await this.onDisconnect(ws);
   }
 
-  async webSocketError() {
-    this.broadcast();
+  async webSocketError(ws: WebSocket) {
+    await this.onDisconnect(ws);
+  }
+
+  /** start the idle countdown once the last connection is gone */
+  private async onDisconnect(ws: WebSocket) {
+    await this.run(async () => {
+      const r = this.room;
+      if (!r) return;
+      if (r.status !== 'closed' && !r.emptySince && this.openSockets(ws).length === 0) {
+        r.emptySince = Date.now();
+        await this.commit();
+      } else this.broadcast();
+    });
+  }
+
+  private idleMs() {
+    return Number(this.env.IDLE_CLOSE_MS) || IDLE_CLOSE_MS;
+  }
+
+  private openSockets(exclude?: WebSocket): WebSocket[] {
+    return this.ctx.getWebSockets().filter((w) => w !== exclude && w.readyState === WebSocket.OPEN);
   }
 
   async alarm() {
@@ -140,6 +168,15 @@ export class TableRoom extends DurableObject<Env> {
       const r = this.room;
       if (!r) return;
       const now = Date.now();
+      if (r.emptySince && now >= r.emptySince + this.idleMs() && r.status !== 'closed') {
+        if (this.openSockets().length) r.emptySince = null;
+        else {
+          this.addLog('접속자가 없어 테이블을 자동으로 닫습니다');
+          r.paused = false;
+          if (this.handLive()) r.closing = true; // finish the hand (auto check/fold), then settle and close
+          else await this.closeTable();
+        }
+      }
       if (!r.paused) {
         if (r.actionDeadline && r.actionDeadline <= now) this.onDeadline(now);
         if (r.levelEndsAt && r.levelEndsAt <= now && r.status === 'running') {
@@ -214,8 +251,9 @@ export class TableRoom extends DurableObject<Env> {
     if (!r) return;
     await this.progress();
     await this.ctx.storage.put('room', r);
-    const times = [r.actionDeadline, r.nextHandAt, r.levelEndsAt].filter((t): t is number => !!t);
-    if (times.length && !r.paused && r.status !== 'closed') await this.ctx.storage.setAlarm(Math.min(...times));
+    const times = (r.paused ? [] : [r.actionDeadline, r.nextHandAt, r.levelEndsAt]).filter((t): t is number => !!t);
+    if (r.emptySince) times.push(r.emptySince + this.idleMs());
+    if (times.length && r.status !== 'closed') await this.ctx.storage.setAlarm(Math.min(...times));
     else await this.ctx.storage.deleteAlarm();
     this.broadcast();
     const players = r.gs.seats.filter(Boolean).length;

@@ -5,6 +5,9 @@ import {
 } from '../src/shared/dealer';
 import type { Env } from './util';
 
+/** close the room after this long with nobody connected */
+export const DEALER_IDLE_MS = 10 * 60_000;
+
 interface Attachment {
   userId: string;
   name: string;
@@ -26,6 +29,34 @@ export class DealerRoom extends DurableObject<Env> {
     if (this.room) return;
     this.room = newDealerRoom(id, name, hostId, hostName);
     await this.ctx.storage.put('room', this.room);
+    await this.markEmpty();
+  }
+
+  private async markEmpty() {
+    await this.ctx.storage.put('emptySince', Date.now());
+    await this.ctx.storage.setAlarm(Date.now() + this.idleMs());
+  }
+
+  private idleMs() {
+    return Number(this.env.IDLE_CLOSE_MS) || DEALER_IDLE_MS;
+  }
+
+  private openSockets(exclude?: WebSocket) {
+    return this.ctx.getWebSockets().filter((w) => w !== exclude && w.readyState === WebSocket.OPEN);
+  }
+
+  async alarm() {
+    const r = this.room;
+    if (!r || r.closed) return;
+    const since = await this.ctx.storage.get<number>('emptySince');
+    if (!since || this.openSockets().length) return;
+    if (Date.now() < since + this.idleMs()) {
+      await this.ctx.storage.setAlarm(since + this.idleMs());
+      return;
+    }
+    r.closed = true;
+    await this.ctx.storage.put('room', r);
+    await this.syncLobby();
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -35,6 +66,8 @@ export class DealerRoom extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [userId]);
     pair[1].serializeAttachment({ userId, name } satisfies Attachment);
+    await this.ctx.storage.delete('emptySince');
+    await this.ctx.storage.deleteAlarm();
     this.broadcast();
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -75,10 +108,15 @@ export class DealerRoom extends DurableObject<Env> {
     try {
       ws.close();
     } catch {}
-    this.broadcast();
+    await this.onDisconnect(ws);
   }
 
-  async webSocketError() {
+  async webSocketError(ws: WebSocket) {
+    await this.onDisconnect(ws);
+  }
+
+  private async onDisconnect(ws: WebSocket) {
+    if (this.room && !this.room.closed && this.openSockets(ws).length === 0) await this.markEmpty();
     this.broadcast();
   }
 
