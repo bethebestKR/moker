@@ -942,3 +942,48 @@ button.seat-empty:hover { border-color: var(--green); color: #fff; background: r
 .install-banner div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .install-banner span { color: var(--text-2); line-height: 1.45; }
 .install-banner .x { background: none; border: 0; color: var(--muted); font-size: 18px; padding: 4px; }
+
+/* ---------- dealer mode: landscape layout (board phone lying on the table) ---------- */
+.rotate-tip { text-align: center; font-size: 12.5px; color: var(--muted); }
+@media (orientation: landscape) and (min-width: 560px) {
+  .dealer-screen { max-width: none; height: 100dvh; min-height: 0; overflow: hidden;
+    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .dealer-top { padding: 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); }
+  .dealer-top .btn-sm { height: 30px; }
+  .dealer-tabs button { height: 28px; }
+  .rotate-tip { display: none; }
+
+  /* board: felt on the left, controls + seats on the right */
+  .dealer-board {
+    min-height: 0; display: grid; gap: 10px; padding: 10px 12px 10px;
+    grid-template-columns: minmax(0, 1.45fr) minmax(220px, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'felt primary' 'felt redeal' 'felt seats' 'felt foot';
+  }
+  .dealer-felt { grid-area: felt; display: flex; flex-direction: column; justify-content: center; padding: 14px 4vw; border-radius: 999px / 70%; }
+  .dealer-board-cards { gap: 1vw; min-height: 0; }
+  .dealer-board-cards .pcard { --w: min(9.2vw, 24vh) !important; }
+  .dealer-primary { grid-area: primary; height: 54px; font-size: 18px; }
+  .dealer-redeal { grid-area: redeal; }
+  .dealer-seats { grid-area: seats; overflow: auto; min-height: 0; overscroll-behavior: contain; }
+  .dealer-seat { min-height: 42px; padding: 4px 10px; }
+  .dealer-seats .empty { padding: 14px; }
+  .dealer-foot { grid-area: foot; margin: 0; padding: 0; }
+
+  /* player: big hole cards on the left, board + buttons on the right */
+  .dealer-player {
+    min-height: 0; display: grid; gap: 10px; padding: 10px 14px; align-items: center;
+    grid-template-columns: minmax(0, 1.3fr) minmax(240px, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: 'hole board' 'hole seat' 'hole result' 'hole actions';
+  }
+  .dealer-hole, .dealer-wait { grid-area: hole; height: 100%; min-height: 0; }
+  .dealer-hole .pcard { --w: min(132px, 17vw, 30vh) !important; }
+  .dealer-mini-board { grid-area: board; justify-self: center; }
+  .dealer-seatline { grid-area: seat; justify-self: center; }
+  .dealer-result { grid-area: result; align-self: start; }
+  .dealer-actions { grid-area: actions; }
+  .dealer-pick { overflow: auto; min-height: 0; }
+  .dealer-seat-grid { grid-template-columns: repeat(5, 1fr); }
+  .dealer-seat-btn { height: 52px; padding: 0 10px; font-size: 13px; }
+}

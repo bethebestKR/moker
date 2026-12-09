@@ -428,6 +428,8 @@ function BoardView({ s, send, meId }: { s: DealerView; send: (m: DealerMsg) => v
         {seated === 0 && <div className="empty"><b>아직 아무도 앉지 않았습니다</b>각자 폰에서 이 방에 들어와 "내 카드" 탭에서 자리를 고르세요</div>}
       </div>
 
+      <div className="rotate-tip">📱 폰을 가로로 돌리면 카드가 더 크게 보여요</div>
+
       <div className="dealer-foot">
         <button className="btn btn-sm" onClick={share}>{copied ? '링크 복사됨' : '초대 링크 공유'}</button>
         {s.watchers > 0 && <span className="muted">보는 사람 {s.watchers}</span>}
