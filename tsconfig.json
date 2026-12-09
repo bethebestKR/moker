@@ -7,6 +7,7 @@
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["@cloudflare/workers-types"],
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "noEmit": true,
     "isolatedModules": true,

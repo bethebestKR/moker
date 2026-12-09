@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, fmt, timeAgo } from '../api';
 import { useAuth } from '../auth';
 
@@ -177,6 +178,7 @@ export default function Admin() {
           <h1>관리자</h1>
           <p>유저 포인트 지급/차감과 계정을 관리합니다.</p>
         </div>
+        <Link to="/admin/stats" className="btn btn-sm">📊 통계 대시보드</Link>
       </div>
 
       <div className="stats-row">

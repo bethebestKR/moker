@@ -4,6 +4,7 @@ import { useAuth } from './auth';
 import Admin from './pages/Admin';
 import AdminStats from './pages/AdminStats';
 import { DealerHome, DealerRoomPage } from './pages/Dealer';
+import Study from './pages/Study';
 import HandReplay from './pages/HandReplay';
 import History from './pages/History';
 import Lobby from './pages/Lobby';
@@ -22,6 +23,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <nav className="nav">
           <NavLink to="/" end>로비</NavLink>
           <NavLink to="/dealer">딜러 모드</NavLink>
+          <NavLink to="/study">공부</NavLink>
           <NavLink to="/history">핸드 기록</NavLink>
           <NavLink to="/wallet">내 지갑</NavLink>
           {me?.isAdmin && <NavLink to="/admin" end>관리자</NavLink>}
@@ -42,10 +44,10 @@ function Shell({ children }: { children: React.ReactNode }) {
       <nav className="mobile-nav">
         <NavLink to="/" end><i>♠</i>로비</NavLink>
         <NavLink to="/dealer"><i>🃏</i>딜러</NavLink>
+        <NavLink to="/study"><i>🎯</i>공부</NavLink>
         <NavLink to="/history"><i>🂠</i>기록</NavLink>
         <NavLink to="/wallet"><i>◎</i>지갑</NavLink>
         {me?.isAdmin && <NavLink to="/admin" end><i>⚙</i>관리자</NavLink>}
-        {me?.isAdmin && <NavLink to="/admin/stats"><i>📊</i>통계</NavLink>}
       </nav>
     </div>
   );
@@ -75,6 +77,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Lobby />} />
         <Route path="/dealer" element={<DealerHome />} />
+        <Route path="/study" element={<Study />} />
         <Route path="/history" element={<History />} />
         <Route path="/history/:id" element={<HandReplay />} />
         <Route path="/wallet" element={<Wallet />} />

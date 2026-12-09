@@ -45,9 +45,12 @@ interface Room {
   lastDbSync: string;
   /** when the last connection dropped; the room auto-closes after IDLE_CLOSE_MS with nobody connected */
   emptySince?: number | null;
+  /** since when the game could not run (tournament not started / cash table without 2 players) */
+  stalledSince?: number | null;
 }
 
 export const IDLE_CLOSE_MS = 10 * 60_000;
+export const NOSTART_CLOSE_MS = 30 * 60_000;
 
 interface Attachment {
   userId: string;
@@ -155,6 +158,18 @@ export class TableRoom extends DurableObject<Env> {
     });
   }
 
+  private noStartMs() {
+    return Number(this.env.NOSTART_CLOSE_MS) || NOSTART_CLOSE_MS;
+  }
+
+  /** the game can't run: tournament never started, or a cash table that can't deal (not an intentional pause) */
+  private stalled(): boolean {
+    const r = this.room!;
+    if (r.status === 'closed' || r.status === 'finished' || r.paused || this.handLive()) return false;
+    if (r.config.mode === 'tournament') return r.status === 'waiting';
+    return this.dealable() < 2;
+  }
+
   private idleMs() {
     return Number(this.env.IDLE_CLOSE_MS) || IDLE_CLOSE_MS;
   }
@@ -168,6 +183,10 @@ export class TableRoom extends DurableObject<Env> {
       const r = this.room;
       if (!r) return;
       const now = Date.now();
+      if (r.stalledSince && now >= r.stalledSince + this.noStartMs() && this.stalled()) {
+        this.addLog(r.config.mode === 'tournament' ? '30분 동안 시작되지 않아 토너먼트를 닫습니다 (참가비 환불)' : '30분 동안 게임이 진행되지 않아 테이블을 닫습니다');
+        await this.closeTable();
+      }
       if (r.emptySince && now >= r.emptySince + this.idleMs() && r.status !== 'closed') {
         if (this.openSockets().length) r.emptySince = null;
         else {
@@ -250,9 +269,12 @@ export class TableRoom extends DurableObject<Env> {
     const r = this.room;
     if (!r) return;
     await this.progress();
+    if (this.stalled()) r.stalledSince ??= Date.now();
+    else r.stalledSince = null;
     await this.ctx.storage.put('room', r);
     const times = (r.paused ? [] : [r.actionDeadline, r.nextHandAt, r.levelEndsAt]).filter((t): t is number => !!t);
     if (r.emptySince) times.push(r.emptySince + this.idleMs());
+    if (r.stalledSince) times.push(r.stalledSince + this.noStartMs());
     if (times.length && r.status !== 'closed') await this.ctx.storage.setAlarm(Math.min(...times));
     else await this.ctx.storage.deleteAlarm();
     this.broadcast();

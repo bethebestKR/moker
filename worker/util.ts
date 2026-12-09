@@ -5,6 +5,8 @@ export interface Env {
   ASSETS: Fetcher;
   /** optional override for the empty-room auto-close delay (local testing) */
   IDLE_CLOSE_MS?: string;
+  /** optional override for the not-started auto-close delay (local testing) */
+  NOSTART_CLOSE_MS?: string;
 }
 
 export interface User {
