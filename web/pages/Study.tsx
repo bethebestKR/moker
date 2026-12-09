@@ -46,20 +46,22 @@ const GRID = startingGrid();
 
 type Tab = 'daily' | 'quiz' | 'mine' | 'review' | 'chart';
 
-type Category = 'push' | 'preflop' | 'post';
+import { JumpToProblem, ProblemBar, useNumbered, type Category, type ProblemInfo } from './studyProblems';
 const CATEGORIES: { key: Category; icon: string; title: string; desc: string }[] = [
   { key: 'preflop', icon: '🃏', title: '프리플랍 레이즈·3벳', desc: '오픈할지, 오픈을 받았을 때 폴드·콜·3벳 중 무엇을 할지 (100BB, 차트 비율로 채점)' },
   { key: 'push', icon: '💥', title: '올인 상황 (토너먼트 숏스택)', desc: '토너먼트 20BB 이하에서 올인할지, 올인을 받았을 때 콜할지 (칩 EV 내시 균형 계산)' },
   { key: 'post', icon: '🂠', title: '플랍·턴·리버', desc: '앞선 액션과 상대 범위를 보고 올인에 콜이 +EV인지 판단 (정확한 에퀴티 계산)' },
 ];
 
-function QuizHub({ D, E, retry, clearRetry, post }: {
+function QuizHub({ D, E, retry, clearRetry, post, onOpenProblem }: {
   D: PushFoldData; E: Equity; retry: { cat: Category; q: unknown } | null; clearRetry: () => void; post: ReactNode;
+  onOpenProblem: (p: ProblemInfo) => void;
 }) {
   const [cat, setCat] = useState<Category | null>(() => retry?.cat ?? ((localStorage.getItem('moker_quiz_cat') as Category | null) || null));
   useEffect(() => {
     if (retry) setCat(retry.cat);
   }, [retry]);
+  const open = (p: ProblemInfo) => onOpenProblem(p);
   const choose = (c: Category | null) => {
     setCat(c);
     if (c) localStorage.setItem('moker_quiz_cat', c);
@@ -69,6 +71,7 @@ function QuizHub({ D, E, retry, clearRetry, post }: {
   if (!cat)
     return (
       <div className="cat-pick">
+        <JumpToProblem onOpen={open} />
         {CATEGORIES.map((c) => (
           <button key={c.key} className="cat-card" onClick={() => choose(c.key)}>
             <span className="ic">{c.icon}</span>
@@ -81,7 +84,10 @@ function QuizHub({ D, E, retry, clearRetry, post }: {
   const info = CATEGORIES.find((c) => c.key === cat)!;
   return (
     <>
-      <button className="cat-back" onClick={() => choose(null)}>← 카테고리 <b>{info.icon} {info.title}</b></button>
+      <div className="cat-top">
+        <button className="cat-back" onClick={() => choose(null)}>← 카테고리 <b>{info.icon} {info.title}</b></button>
+        <JumpToProblem onOpen={open} />
+      </div>
       {cat === 'push' ? (
         <QuizPlay D={D} E={E} retry={retry?.cat === 'push' ? (retry.q as Quiz) : null} clearRetry={clearRetry} />
       ) : cat === 'preflop' ? (
@@ -97,6 +103,19 @@ export default function Study() {
   const [tab, setTab] = useState<Tab>('quiz');
   const [retry, setRetry] = useState<{ cat: Category; q: unknown } | null>(null);
   const [chartKind, setChartKind] = useState<'preflop' | 'push'>('preflop');
+  const openProblem = (p: ProblemInfo) => {
+    setRetry({ cat: p.category, q: { ...(p.quiz as object), no: p.no } });
+    setTab('quiz');
+    window.scrollTo({ top: 0 });
+  };
+  useEffect(() => {
+    // shared link: /study?p=123
+    const no = Number(new URLSearchParams(location.search).get('p'));
+    if (no) {
+      api<ProblemInfo>(`/study/problems/${no}`).then(openProblem).catch(() => {});
+      history.replaceState(null, '', '/study');
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { data, error } = useCharts();
   return (
     <main className="page study">
@@ -115,7 +134,7 @@ export default function Study() {
       {!data ? (!error && <div className="empty">불러오는 중…</div>) : tab === 'daily' ? (
         <DailyChallenge D={data.D} E={data.E} />
       ) : tab === 'quiz' ? (
-        <QuizHub D={data.D} E={data.E} retry={retry} clearRetry={() => setRetry(null)} post={<PostflopSlot retry={retry?.cat === 'post' ? retry.q : null} clearRetry={() => setRetry(null)} />} />
+        <QuizHub D={data.D} E={data.E} retry={retry} clearRetry={() => setRetry(null)} onOpenProblem={openProblem} post={<PostflopSlot retry={retry?.cat === 'post' ? retry.q : null} clearRetry={() => setRetry(null)} />} />
       ) : tab === 'mine' ? (
         <QuizHistory D={data.D} onRetry={(cat, q) => { setRetry({ cat, q }); setTab('quiz'); }} />
       ) : tab === 'review' ? (
@@ -348,6 +367,7 @@ function QuizPlay({ D, E, retry, clearRetry }: { D: PushFoldData; E: Equity; ret
     }
   };
   const [quiz, setQuiz] = useState<Quiz>(() => retry ?? make(loadFilter()));
+  useNumbered('push', quiz, setQuiz);
   const [answer, setAnswer] = useState<QuizAction | null>(null);
   const [score, setScore] = useState<Score>(loadScore);
   const isRetry = !!retry && quiz === retry;
@@ -398,6 +418,7 @@ function QuizPlay({ D, E, retry, clearRetry }: { D: PushFoldData; E: Equity; ret
         </button>
       </div>
       {showFilter && <FilterPanel filter={filter} onChange={changeFilter} />}
+      <ProblemBar no={(quiz as { no?: number }).no} answered={!!answer} label={`올인 상황 · ${quiz.type ? TYPE_INFO[quiz.type]?.label ?? '' : ''}`} />
       <QuizCard quiz={quiz} answer={answer} D={D} />
       {!answer ? (
         <div className="quiz-options">
@@ -638,7 +659,7 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
                     <span className="mark">{a.correct ? '✅' : '❌'}</span>
                     <span className="cards">{pq.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
                     <span className="what">
-                      <b>{pf ? `${pq.game === 'mtt' ? '토너' : '캐시'} · ${pq.players}명 · ${pq.stack}BB · ${pq.hero} · ${PF_SCENARIO_INFO[pq.scenario].label}` : postTitle(a.quiz)}</b>
+                      <b>{(a.quiz as { no?: number }).no ? `#${(a.quiz as { no?: number }).no} · ` : ''}{pf ? `${pq.game === 'mtt' ? '토너' : '캐시'} · ${pq.players}명 · ${pq.stack}BB · ${pq.hero} · ${PF_SCENARIO_INFO[pq.scenario].label}` : postTitle(a.quiz)}</b>
                       <i><span className="nw">내 답 {optLabel(a.answer)}</span> / <span className="nw">GTO {optLabel(pq.best)}</span></i>
                     </span>
                     <span className="when">{timeAgo(a.createdAt)}</span>
@@ -660,7 +681,7 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
                   <span className="mark">{a.correct ? '✅' : '❌'}</span>
                   <span className="cards">{q.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
                   <span className="what">
-                    <b>{q.spot.players}명 · {q.spot.stack}BB · {hero.pos}{q.type && TYPE_INFO[q.type] ? ` · ${TYPE_INFO[q.type].label}` : ''}{q.level ? ` · ${LEVEL_INFO[q.level].label}` : ''}</b>
+                    <b>{(q as { no?: number }).no ? `#${(q as { no?: number }).no} · ` : ''}{q.spot.players}명 · {q.spot.stack}BB · {hero.pos}{q.type && TYPE_INFO[q.type] ? ` · ${TYPE_INFO[q.type].label}` : ''}{q.level ? ` · ${LEVEL_INFO[q.level].label}` : ''}</b>
                     <i>{q.kind === 'open' ? '먼저 올인/폴드' : `${q.seats[q.shoverIdx!]!.pos} 올인에 대응`} · <span className="nw">내 답 {ACTION_LABEL[a.answer]}</span> / <span className="nw">GTO {q.best === 'either' ? '둘 다' : ACTION_LABEL[q.best]}</span></i>
                   </span>
                   <span className="when">{timeAgo(a.createdAt)}</span>

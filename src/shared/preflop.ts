@@ -101,7 +101,11 @@ export function parseRange(text: string): number[] {
     const norm = h.replace(/[2-9tjqka]/gi, (x) => x.toUpperCase()).replace(/[SO]/g, (x) => x.toLowerCase());
     let set: Set<string>;
     try {
-      set = expandRange(norm.replace(/([2-9TJQKA])([2-9TJQKA])$/, (_, x: string, y: string) => (x === y ? x + y : `${x}${y}s,${x}${y}o`)));
+      set = expandRange(
+        norm
+          .replace(/^([2-9TJQKA])([2-9TJQKA])\+$/, (_, x: string, y: string) => (x === y ? `${x}${y}+` : `${x}${y}s+,${x}${y}o+`))
+          .replace(/^([2-9TJQKA])([2-9TJQKA])$/, (_, x: string, y: string) => (x === y ? x + y : `${x}${y}s,${x}${y}o`)),
+      );
     } catch {
       throw new Error(`알 수 없는 핸드: ${raw}`);
     }

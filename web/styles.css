@@ -1194,3 +1194,15 @@ button.seat-empty:hover { border-color: var(--green); color: #fff; background: r
 .post-math span { font-size: 11.5px; color: var(--text-2); }
 .post-math b { font-size: 17px; font-variant-numeric: tabular-nums; }
 @media (max-width: 420px) { .post-math b { font-size: 15px; } }
+.pbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.pno { font-size: 18px; font-weight: 900; color: var(--gold); font-variant-numeric: tabular-nums; }
+.plabel { flex: 1; min-width: 0; font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pwho { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
+.pwho span { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.pwho i { font-style: normal; color: var(--text-2); }
+.pjump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px dashed var(--line-2); }
+.pjump > span { font-size: 13px; font-weight: 800; }
+.pjump > div { display: flex; gap: 6px; flex: 1; justify-content: flex-end; }
+.pjump input { width: 110px; }
+.pjump em { flex-basis: 100%; font-style: normal; color: #ff7a7c; font-size: 12.5px; }
+.cat-top { display: flex; flex-direction: column; gap: 8px; }

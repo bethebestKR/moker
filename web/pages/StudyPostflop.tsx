@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { PCard } from '../components/Card';
 import { LEVEL_INFO, type QuizLevel } from '../../src/shared/quiz';
+import { ProblemBar, useNumbered } from './studyProblems';
 import {
   POST_TYPE_INFO, STREET_LABEL, generatePostflopQuiz,
   type PostFilter, type PostQuiz, type PostType, type Street,
@@ -89,6 +90,7 @@ export function PostflopPlay({ retry, clearRetry }: { retry: unknown; clearRetry
     }
   };
   const [quiz, setQuiz] = useState<PostQuiz>(() => (retry as PostQuiz) ?? make(filter));
+  useNumbered('post', quiz, setQuiz, slim);
   const [answer, setAnswer] = useState<string | null>(null);
   const [score, setScore] = useState<Score>(() => {
     try { return JSON.parse(localStorage.getItem('moker_post_score') ?? '') as Score; } catch { return { n: 0, ok: 0, streak: 0, best: 0 }; }
@@ -142,6 +144,7 @@ export function PostflopPlay({ retry, clearRetry }: { retry: unknown; clearRetry
         </div>
       )}
       {msg && <div className="pf-msg">{msg}</div>}
+      <ProblemBar no={(quiz as { no?: number }).no} answered={!!answer} label={`${STREET_LABEL[quiz.street]} · ${POST_TYPE_INFO[quiz.type].label}`} />
       <PostCard quiz={quiz} answer={answer} />
       {!answer ? (
         <div className="quiz-options">

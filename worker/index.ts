@@ -205,8 +205,15 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
       correct = q.best === 'either' || q.best === answer ? 1 : 0;
       kind = q.kind;
     }
-    await env.DB.prepare('INSERT INTO quiz_attempts (id, user_id, created_at, correct, answer, kind, quiz) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(randomId(8), user.id, Date.now(), correct, answer, kind, JSON.stringify(q))
+    const no = Number((q as { no?: unknown }).no);
+    const problemNo = Number.isInteger(no) && no > 0 ? no : null;
+    if (problemNo) {
+      // first attempt of this user on this numbered problem counts toward its stats
+      const seen = await env.DB.prepare('SELECT 1 FROM quiz_attempts WHERE problem_no = ? AND user_id = ? LIMIT 1').bind(problemNo, user.id).first();
+      if (!seen) await env.DB.prepare('UPDATE problems SET solvers = solvers + 1, correct = correct + ? WHERE no = ?').bind(correct, problemNo).run();
+    }
+    await env.DB.prepare('INSERT INTO quiz_attempts (id, user_id, created_at, correct, answer, kind, quiz, problem_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(randomId(8), user.id, Date.now(), correct, answer, kind, raw.length < 8000 ? JSON.stringify(q) : '{}', problemNo)
       .run();
     return json({ correct: !!correct });
   }
@@ -281,6 +288,35 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     ).bind(JSON.stringify(answers), answered, correct, answered >= 10 ? now : null, user.id, day, row!.answers).run();
     if (!res.meta.changes) return err('잠시 후 다시 시도해 주세요', 409);
     return json({ answered, correct, finished: answered >= 10 });
+  }
+
+  // ---------- numbered problems ----------
+  if (path === '/study/problems' && method === 'POST') {
+    const raw = await req.text();
+    if (raw.length > 8000) return err('too large');
+    const m = raw.match(/^\{"category":"(push|preflop|post)","quiz":(\{[\s\S]*\})\}$/);
+    if (!m) return err('잘못된 문제');
+    const r = await env.DB.prepare('INSERT INTO problems (category, quiz, created_at, created_by) VALUES (?, ?, ?, ?) RETURNING no')
+      .bind(m[1], m[2], Date.now(), user.id)
+      .first<{ no: number }>();
+    return json({ no: r!.no });
+  }
+  const pm = path.match(/^\/study\/problems\/(\d+)$/);
+  if (pm && method === 'GET') {
+    const no = Number(pm[1]);
+    const [p, who] = await env.DB.batch([
+      env.DB.prepare('SELECT no, category, quiz, solvers, correct FROM problems WHERE no = ?').bind(no),
+      env.DB.prepare(
+        `SELECT u.username, a.correct, a.answer, MIN(a.created_at) AS at FROM quiz_attempts a JOIN users u ON u.id = a.user_id
+         WHERE a.problem_no = ? GROUP BY a.user_id ORDER BY at LIMIT 50`,
+      ).bind(no),
+    ]);
+    const row = p!.results[0] as { no: number; category: string; quiz: string; solvers: number; correct: number } | undefined;
+    if (!row) return err('없는 문제 번호입니다', 404);
+    return new Response(
+      `{"no":${row.no},"category":"${row.category}","solvers":${row.solvers},"correct":${row.correct},"who":${JSON.stringify(who!.results)},"quiz":${row.quiz}}`,
+      { headers: { 'content-type': 'application/json; charset=utf-8' } },
+    );
   }
 
   // ---------- preflop charts ----------

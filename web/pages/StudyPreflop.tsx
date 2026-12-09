@@ -9,6 +9,7 @@ import {
 } from '../../src/shared/preflop';
 import { LEVEL_INFO } from '../../src/shared/quiz';
 import { ACTION_COLOR } from '../components/PfGrid';
+import { ProblemBar, useNumbered } from './studyProblems';
 
 const fmtBB = (x: number) => (Math.round(x * 10) / 10).toString();
 
@@ -123,6 +124,7 @@ export function PreflopPlay({ retry, clearRetry }: { retry: PfQuiz | null; clear
   const [filter, setFilter] = useState<PfFilter>(() => load('moker_pf_filter', {}));
   const [showFilter, setShowFilter] = useState(false);
   const [quiz, setQuiz] = useState<PfQuiz | null>(retry);
+  useNumbered('preflop', quiz, setQuiz);
   const [answer, setAnswer] = useState<string | null>(null);
   const [score, setScore] = useState<Score>(() => load('moker_pf_score', { n: 0, ok: 0, streak: 0, best: 0 }));
   const [msg, setMsg] = useState('');
@@ -222,6 +224,7 @@ export function PreflopPlay({ retry, clearRetry }: { retry: PfQuiz | null; clear
           지금은 참고용 캐시 6링 오픈 범위만 있습니다. 관리자가 솔버 차트(오픈 받았을 때·3벳 받았을 때 등)를 넣으면 문제가 늘어납니다.
         </div>
       )}
+      <ProblemBar no={(quiz as { no?: number }).no} answered={!!answer} label={`프리플랍 · ${PF_SCENARIO_INFO[quiz.scenario].label}`} />
       <PfQuizCard quiz={quiz} answer={answer} chart={chart} />
       {!answer ? (
         <div className="quiz-options">

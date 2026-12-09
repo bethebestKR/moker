@@ -38,8 +38,13 @@ export function expandRange(list: string): Set<string> {
       for (let r = lo!; r <= hi!; r++) out.add(cls(r, r, ''));
     } else if ((m = raw.match(/^([2-9TJQKA])\1(\+)?$/))) {
       for (let r = rv(m[1]!); r <= (m[2] ? 12 : rv(m[1]!)); r++) out.add(cls(r, r, ''));
+    } else if ((m = raw.match(/^([2-9TJQKA])([2-9TJQKA])([so])-([2-9TJQKA])([2-9TJQKA])\3$/)) && m[1] !== m[4]) {
+      // same-gap run "JTs-98s" = JTs, T9s, 98s
+      const g1 = rv(m[1]!) - rv(m[2]!), g2 = rv(m[4]!) - rv(m[5]!);
+      if (g1 !== g2 || g1 <= 0) throw new Error(`bad range ${raw}`);
+      const [lo, hi] = [rv(m[2]!), rv(m[5]!)].sort((a, b) => a - b);
+      for (let k = lo!; k <= hi!; k++) out.add(cls(k + g1, k, m[3]!));
     } else if ((m = raw.match(/^([2-9TJQKA])([2-9TJQKA])([so])-([2-9TJQKA])([2-9TJQKA])\3$/))) {
-      if (m[1] !== m[4]) throw new Error(`bad range ${raw}`);
       const [lo, hi] = [rv(m[2]!), rv(m[5]!)].sort((a, b) => a - b);
       for (let k = lo!; k <= hi!; k++) out.add(cls(rv(m[1]!), k, m[3]!));
     } else if ((m = raw.match(/^([2-9TJQKA])([2-9TJQKA])([so])(\+)?$/))) {

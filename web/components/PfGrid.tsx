@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { startingGrid } from '../../src/shared/stats';
 import { CLASSES, comboCount } from '../../src/shared/pushfold';
-import { REFERENCE_CHARTS, handFreqs, type PfAction, type PfChart } from '../../src/shared/preflop';
+import { REFERENCE_CHARTS as RFI_REF, handFreqs, type PfAction, type PfChart } from '../../src/shared/preflop';
+import { buildRefCharts } from '../../src/shared/refCharts';
+
+const REFERENCE_CHARTS: PfChart[] = [...RFI_REF, ...buildRefCharts()];
 
 const GRID = startingGrid();
 
