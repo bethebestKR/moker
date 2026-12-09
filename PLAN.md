@@ -23,7 +23,9 @@
 - [ ] 개발에 관여하지 않은 별도 세션이 화면 QA
 - [ ] 마지막 단계: Cloudflare 무료 배포
 
-## 추후 추가: 오프라인 딜러 모드 (Dealer-only mode)
+## 오프라인 딜러 모드 (Dealer-only mode) — 구현 완료 (2026-12-09)
+
+구현: `src/shared/dealer.ts`(순수 로직), `worker/dealer.ts`(DealerRoom DO), `web/pages/Dealer.tsx`(/dealer, /dealer/:id). 칩·베팅·포인트 없음. 아래는 최초 계획.
 실제 테이블에 모여서 칩과 베팅은 현실에서 하고, **셔플·딜링·카드 보기만 휴대폰으로** 하는 모드.
 카드로 할 때 셔플 담당 정하기가 어렵고 느린 문제를 해결.
 

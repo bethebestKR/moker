@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   TABLE: DurableObjectNamespace<import('./table').TableRoom>;
+  DEALER: DurableObjectNamespace<import('./dealer').DealerRoom>;
   ASSETS: Fetcher;
 }
 

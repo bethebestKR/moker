@@ -36,7 +36,7 @@ export async function adminStats(env: Env): Promise<AdminStats> {
       COALESCE(SUM(end_street = 'showdown'),0) AS sd FROM hands WHERE stats_v = 1`),
     db.prepare('SELECT COUNT(*) AS users, COALESCE(SUM(points),0) AS points FROM users'),
     db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM hand_players'),
-    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(status != 'closed'),0) AS open FROM game_tables`),
+    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(status != 'closed'),0) AS open FROM game_tables WHERE mode != 'dealer'`),
     db.prepare('SELECT COUNT(DISTINCT table_id) AS n FROM tournament_results'),
     db.prepare(`SELECT COALESCE(SUM(CASE WHEN reason LIKE '관리자 지급%' THEN delta END),0) AS granted,
       COALESCE(-SUM(CASE WHEN reason LIKE '관리자 차감%' THEN delta END),0) AS revoked FROM ledger`),
@@ -63,7 +63,7 @@ export async function adminStats(env: Env): Promise<AdminStats> {
     db.prepare(`SELECT CAST(strftime('%H', ${KST}) AS INTEGER) AS hour, COUNT(*) AS hands FROM hands GROUP BY hour`),
     db.prepare(`SELECT id, table_name, hand_no, pot, ended_at, board, json_extract(data, '$.pots') AS pots FROM hands WHERE stats_v = 1 ORDER BY pot DESC LIMIT 10`),
     db.prepare(`SELECT t.id, t.name, t.mode, t.host_name, t.status, t.created_at, COUNT(h.id) AS hands, COALESCE(SUM(h.pot),0) AS totalPot
-      FROM game_tables t LEFT JOIN hands h ON h.table_id = t.id GROUP BY t.id ORDER BY t.created_at DESC LIMIT 50`),
+      FROM game_tables t LEFT JOIN hands h ON h.table_id = t.id WHERE t.mode != 'dealer' GROUP BY t.id ORDER BY t.created_at DESC LIMIT 50`),
     db.prepare('SELECT COUNT(*) AS c FROM hands WHERE stats_v = 0'),
   ];
   const r = (await db.batch(q)).map((x) => x.results as any[]);

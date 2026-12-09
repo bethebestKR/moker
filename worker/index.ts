@@ -7,6 +7,7 @@ import {
 import { adminStats, rebuildStats } from './stats';
 
 export { TableRoom } from './table';
+export { DealerRoom } from './dealer';
 
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 
@@ -85,7 +86,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === '/tables' && method === 'GET') {
     const { results } = await env.DB.prepare(
       `SELECT id, name, mode, host_id, host_name, config, status, players, created_at FROM game_tables
-       WHERE status != 'closed' ORDER BY created_at DESC LIMIT 100`,
+       WHERE status != 'closed' AND mode != 'dealer' ORDER BY created_at DESC LIMIT 100`,
     ).all<{ id: string; name: string; mode: string; host_id: string; host_name: string; config: string; status: string; players: number; created_at: number }>();
     return json({ tables: results.map((r) => ({ ...r, config: JSON.parse(r.config) as TableConfig })) });
   }
@@ -113,6 +114,35 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     headers.set('x-user-id', user.id);
     headers.set('x-user-name', encodeURIComponent(user.username));
     return stub.fetch(new Request(req.url, { headers }));
+  }
+
+  // ---------- offline dealer mode ----------
+  if (path === '/dealer' && method === 'GET') {
+    const { results } = await env.DB.prepare(
+      `SELECT id, name, host_name, players, created_at FROM game_tables
+       WHERE mode = 'dealer' AND status != 'closed' AND created_at > ? ORDER BY created_at DESC LIMIT 30`,
+    ).bind(Date.now() - 24 * 3600 * 1000).all();
+    return json({ rooms: results });
+  }
+  if (path === '/dealer' && method === 'POST') {
+    const body = await readJson<{ name: string }>(req);
+    const name = String(body.name ?? '').trim().slice(0, 30) || `${user.username}의 딜러 방`;
+    const id = randomId(4);
+    await env.DB.prepare(
+      `INSERT INTO game_tables (id, name, mode, host_id, host_name, config, status, players, created_at) VALUES (?, ?, 'dealer', ?, ?, '{}', 'running', 0, ?)`,
+    ).bind(id, name, user.id, user.username, Date.now()).run();
+    await env.DEALER.get(env.DEALER.idFromName(id)).init(id, name, user.id, user.username);
+    return json({ id });
+  }
+  const dealerWs = path.match(/^\/dealer\/([a-f0-9]+)\/ws$/);
+  if (dealerWs) {
+    if (req.headers.get('upgrade') !== 'websocket') return err('websocket only', 426);
+    const exists = await env.DB.prepare(`SELECT 1 FROM game_tables WHERE id = ? AND mode = 'dealer'`).bind(dealerWs[1]).first();
+    if (!exists) return err('방이 없습니다', 404);
+    const headers = new Headers(req.headers);
+    headers.set('x-user-id', user.id);
+    headers.set('x-user-name', encodeURIComponent(user.username));
+    return env.DEALER.get(env.DEALER.idFromName(dealerWs[1])).fetch(new Request(req.url, { headers }));
   }
 
   // ---------- history ----------

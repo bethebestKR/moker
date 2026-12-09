@@ -3,6 +3,7 @@ import { fmt } from './api';
 import { useAuth } from './auth';
 import Admin from './pages/Admin';
 import AdminStats from './pages/AdminStats';
+import { DealerHome, DealerRoomPage } from './pages/Dealer';
 import HandReplay from './pages/HandReplay';
 import History from './pages/History';
 import Lobby from './pages/Lobby';
@@ -20,6 +21,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </NavLink>
         <nav className="nav">
           <NavLink to="/" end>로비</NavLink>
+          <NavLink to="/dealer">딜러 모드</NavLink>
           <NavLink to="/history">핸드 기록</NavLink>
           <NavLink to="/wallet">내 지갑</NavLink>
           {me?.isAdmin && <NavLink to="/admin" end>관리자</NavLink>}
@@ -39,6 +41,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       {children}
       <nav className="mobile-nav">
         <NavLink to="/" end><i>♠</i>로비</NavLink>
+        <NavLink to="/dealer"><i>🃏</i>딜러</NavLink>
         <NavLink to="/history"><i>🂠</i>기록</NavLink>
         <NavLink to="/wallet"><i>◎</i>지갑</NavLink>
         {me?.isAdmin && <NavLink to="/admin" end><i>⚙</i>관리자</NavLink>}
@@ -53,6 +56,13 @@ export default function App() {
   const loc = useLocation();
   if (loading) return null;
   if (!me) return <Login />;
+  if (/^\/dealer\/[a-f0-9]+/.test(loc.pathname)) {
+    return (
+      <Routes>
+        <Route path="/dealer/:id" element={<DealerRoomPage />} />
+      </Routes>
+    );
+  }
   if (loc.pathname.startsWith('/table/')) {
     return (
       <Routes>
@@ -64,6 +74,7 @@ export default function App() {
     <Shell>
       <Routes>
         <Route path="/" element={<Lobby />} />
+        <Route path="/dealer" element={<DealerHome />} />
         <Route path="/history" element={<History />} />
         <Route path="/history/:id" element={<HandReplay />} />
         <Route path="/wallet" element={<Wallet />} />

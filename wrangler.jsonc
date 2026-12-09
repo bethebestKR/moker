@@ -12,8 +12,14 @@
     { "binding": "DB", "database_name": "moker-db", "database_id": "49af5b99-11c0-484c-a4d7-adf852b54af7", "migrations_dir": "migrations" }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "TABLE", "class_name": "TableRoom" }]
+    "bindings": [
+      { "name": "TABLE", "class_name": "TableRoom" },
+      { "name": "DEALER", "class_name": "DealerRoom" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["TableRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["DealerRoom"] }
+  ],
   "observability": { "enabled": true }
 }

@@ -4,6 +4,7 @@ import { DEFAULT_LEVELS, type BlindLevel, type Mode, type TableConfig } from '..
 import { api, fmt, fmtShort } from '../api';
 import { useAuth } from '../auth';
 import { PCard } from '../components/Card';
+import InstallBanner from '../components/InstallBanner';
 
 interface TableRow {
   id: string;
@@ -47,6 +48,17 @@ export default function Lobby() {
           <PCard card="Ad" w={64} />
         </div>
       </section>
+
+      <InstallBanner />
+
+      <div className="dealer-promo" onClick={() => nav('/dealer')}>
+        <span className="ic">🃏</span>
+        <div>
+          <b>오프라인 딜러 모드</b>
+          <span>모여서 칩은 직접, 셔플·딜링·카드 공개는 폰으로</span>
+        </div>
+        <span className="go">›</span>
+      </div>
 
       <div className="lobby-tools">
         <div className="seg">
