@@ -227,9 +227,12 @@ export function reviewHand(D: PushFoldData, E: Equity, h: PreflopHand, userId: s
     else if (mine.type === 'raise' || mine.type === 'bet') action = 'raise';
     else if (mine.type === 'call' || mine.type === 'check') action = 'limp';
     else return { ok: false, reason: '분석할 수 없는 액션' };
-    const best = Math.abs(ev) < CLOSE_BB ? 'either' : ev > 0 ? 'shove' : 'fold';
+    // multi-way charts are averaged equilibria: where the chart's pure action and the EV disagree the hand is contested
+    const digit = D.data[spotKey(spot)]!.p[me]![ci];
+    const contested = (digit === '9' && ev < 0) || (digit === '0' && ev > 0) || (digit !== '9' && digit !== '0');
+    const best = Math.abs(ev) < CLOSE_BB || contested ? 'either' : ev > 0 ? 'shove' : 'fold';
     const played = action !== 'fold';
-    let verdict = judge(ev, played);
+    let verdict = contested ? 'close' : judge(ev, played);
     let note: string | undefined;
     if (action === 'raise' || action === 'limp') {
       note = action === 'raise' ? '20BB 이하에서는 작은 레이즈 대신 올인/폴드가 기준입니다' : '림프는 올인/폴드 모델에 없는 선택입니다';
@@ -251,10 +254,12 @@ export function reviewHand(D: PushFoldData, E: Equity, h: PreflopHand, userId: s
     const ev = evCall(D, E, spot, shover, me, ci);
     const action = folded(mine) ? 'fold' : mine.type === 'call' || mine.type === 'allin' || isShove(mine) ? 'call' : null;
     if (!action) return { ok: false, reason: '분석할 수 없는 액션' };
-    const best = Math.abs(ev) < CLOSE_BB ? 'either' : ev > 0 ? 'call' : 'fold';
+    const cd = D.data[spotKey(spot)]!.c[`${shover}-${me}`]![ci];
+    const contested = (cd === '9' && ev < 0) || (cd === '0' && ev > 0) || (cd !== '9' && cd !== '0');
+    const best = Math.abs(ev) < CLOSE_BB || contested ? 'either' : ev > 0 ? 'call' : 'fold';
     return {
       ok: true, kind: 'vsShove', spot, pos: names[me]!, shoverPos: names[shover]!, cls, action, best, ev,
-      verdict: judge(ev, action === 'call'), exact: myStack >= shoverStack,
+      verdict: contested ? 'close' : judge(ev, action === 'call'), exact: myStack >= shoverStack,
     };
   }
   return { ok: false, reason: '림프/레이즈가 있었던 팟 (모델 밖)' };
