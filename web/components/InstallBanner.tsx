@@ -10,6 +10,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isSamsung = () => /SamsungBrowser/i.test(navigator.userAgent);
 const isMobile = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 
 /** "Add to home screen" hint for phones; hidden once installed or dismissed. */
@@ -46,7 +47,9 @@ export default function InstallBanner() {
             ? '주소창 없이 바로 열립니다'
             : isIOS()
               ? '사파리 아래 공유 버튼(□↑) → "홈 화면에 추가"'
-              : '브라우저 메뉴(⋮) → "홈 화면에 추가" 또는 "앱 설치"'}
+              : isSamsung()
+                ? '아래 메뉴(≡) → "현재 페이지 추가" → "홈 화면"'
+                : '크롬 오른쪽 위 메뉴(⋮) → "홈 화면에 추가" → "설치"'}
         </span>
       </div>
       {canPrompt && <button className="btn btn-sm btn-primary" onClick={install}>설치</button>}
