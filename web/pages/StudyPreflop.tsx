@@ -4,12 +4,18 @@ import { api } from '../api';
 import { PCard } from '../components/Card';
 import { PfGrid, PfLegend, usePfCharts } from '../components/PfGrid';
 import {
-  GAME_LABEL, PF_SCENARIO_INFO, chartTitle, generatePfQuiz, pfVerdict,
-  type PfChart, type PfFilter, type PfGame, type PfQuiz, type PfScenario,
+  GAME_LABEL, KIND_LABEL, PF_SCENARIO_INFO, chartKind, chartTitle, generatePfQuiz, pfVerdict,
+  type PfChart, type PfFilter, type PfGame, type PfKind, type PfQuiz, type PfScenario,
 } from '../../src/shared/preflop';
 import { LEVEL_INFO } from '../../src/shared/quiz';
 import { ACTION_COLOR } from '../components/PfGrid';
 import { ProblemBar, useNumbered } from './studyProblems';
+
+const KIND_NOTE: Record<PfKind, string> = {
+  solver: '',
+  model: ' — 직접 계산한 근사 모델입니다(플랍 이후를 에퀴티 실현율로 단순화). 상용 솔버와 다를 수 있습니다.',
+  ref: ' — 솔버 결과가 아닌 공개 참고 차트입니다.',
+};
 
 const fmtBB = (x: number) => (Math.round(x * 10) / 10).toString();
 
@@ -42,7 +48,8 @@ export function PfQuizCard({ quiz: q, answer, chart }: { quiz: PfQuiz; answer: s
         <span className={`qb game-${q.game ?? 'cash'}`}>{GAME_LABEL[q.game ?? 'cash']}</span>
         <span className="qb type">{PF_SCENARIO_INFO[q.scenario].label}</span>
         <span className={`qb lv-${q.level}`}>{LEVEL_INFO[q.level].label}</span>
-        <span className="qb">{q.solver ? '솔버 차트' : '참고 차트'}</span>
+        <span className={`qb kind-${q.kind ?? (q.solver ? 'solver' : 'ref')}`}>{KIND_LABEL[q.kind ?? (q.solver ? 'solver' : 'ref')]}</span>
+        <span className="qb">{q.stack}BB</span>
       </div>
       <div className="quiz-sit">{pfSituation(q)}</div>
       <div className="quiz-meta">
@@ -97,7 +104,7 @@ export function PfQuizCard({ quiz: q, answer, chart }: { quiz: PfQuiz; answer: s
                 ? `GTO도 ${q.cls}로 이 선택을 ${Math.round((q.freqs[answer] ?? 0) * 100)}% 섞어 씁니다. 다만 더 자주 쓰는 선택은 ${bestOpt.label}입니다.`
                 : `GTO는 ${q.cls}로 이 선택을 ${Math.round((q.freqs[answer] ?? 0) * 100)}%만 씁니다. 주로 ${bestOpt.label}입니다.`}
           </p>
-          <p className="muted">출처: {q.source}{q.solver ? '' : ' — 솔버 결과가 아닌 참고 차트입니다.'}</p>
+          <p className="muted">출처: {q.source}{KIND_NOTE[q.kind ?? (q.solver ? 'solver' : 'ref')]}</p>
           {chart && (
             <>
               <PfLegend chart={chart} />
@@ -148,7 +155,9 @@ export function PreflopPlay({ retry, clearRetry }: { retry: PfQuiz | null; clear
   }, [charts, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const players = useMemo(() => [...new Set((charts ?? []).map((c) => c.players))].sort((a, b) => a - b), [charts]);
-  const hasSolver = (charts ?? []).some((c) => c.solver);
+  const hasSolver = (charts ?? []).some((c) => c.solver || chartKind(c) === 'model');
+  const kinds = [...new Set((charts ?? []).map(chartKind))] as PfKind[];
+  const stacks = [...new Set((charts ?? []).filter((c) => !filter.games?.length || filter.games.includes(c.game)).map((c) => c.stack))].sort((a, b) => a - b);
   if (!charts || !quiz) return <div className="empty">불러오는 중…</div>;
   const chart = charts.find((c) => c.id === quiz.chartId);
 
@@ -209,19 +218,28 @@ export function PreflopPlay({ retry, clearRetry }: { retry: PfQuiz | null; clear
               </button>
             ))}
           </div>
-          {hasSolver && (
+          {stacks.length > 1 && (
             <div className="qf-row">
-              <span className="qf-title">차트</span>
-              <button className={`pill-btn ${!filter.solverOnly ? 'on' : ''}`} onClick={() => change({ ...filter, solverOnly: false })}>전체</button>
-              <button className={`pill-btn ${filter.solverOnly ? 'on' : ''}`} onClick={() => change({ ...filter, solverOnly: true })}>솔버 차트만</button>
+              <span className="qf-title">스택</span>
+              <button className={`pill-btn ${!filter.stacks?.length ? 'on' : ''}`} onClick={() => change({ ...filter, stacks: [] })}>전체</button>
+              {stacks.map((st) => (
+                <button key={st} className={`pill-btn ${filter.stacks?.includes(st) ? 'on' : ''}`} onClick={() => change({ ...filter, stacks: tog(filter.stacks, st) })}>{st}BB</button>
+              ))}
             </div>
           )}
+          <div className="qf-row">
+            <span className="qf-title">차트</span>
+            <button className={`pill-btn ${!filter.kinds?.length ? 'on' : ''}`} onClick={() => change({ ...filter, kinds: [] })}>기본</button>
+            {kinds.map((k) => (
+              <button key={k} className={`pill-btn ${filter.kinds?.includes(k) ? 'on' : ''}`} onClick={() => change({ ...filter, kinds: tog(filter.kinds, k) })}>{KIND_LABEL[k]}</button>
+            ))}
+          </div>
         </div>
       )}
       {msg && <div className="pf-msg">{msg}</div>}
       {!hasSolver && (
         <div className="pf-msg">
-          지금은 참고용 캐시 6링 오픈 범위만 있습니다. 관리자가 솔버 차트(오픈 받았을 때·3벳 받았을 때 등)를 넣으면 문제가 늘어납니다.
+          지금은 공개 참고 차트(캐시 6링)만 있습니다. 관리자가 솔버 차트를 넣으면 문제가 늘어납니다.
         </div>
       )}
       <ProblemBar no={(quiz as { no?: number }).no} answered={!!answer} label={`프리플랍 · ${PF_SCENARIO_INFO[quiz.scenario].label}`} />
@@ -249,9 +267,18 @@ export function PreflopChartView() {
   const [players, setPlayers] = useState(6);
   const [scenario, setScenario] = useState<PfScenario>('rfi');
   const [id, setId] = useState<string | null>(null);
+  const [kind, setKind] = useState<PfKind | null>(null);
+  const [stack, setStack] = useState<number | null>(null);
   if (!charts) return <div className="empty">불러오는 중…</div>;
-  const sizes = [...new Set(charts.filter((c) => c.game === game).map((c) => c.players))].sort((a, b) => a - b);
-  const list = charts.filter((c) => c.game === game && c.players === players && c.scenario === scenario);
+  const inGame = charts.filter((c) => c.game === game);
+  const kinds = (['solver', 'model', 'ref'] as PfKind[]).filter((k) => inGame.some((c) => chartKind(c) === k));
+  const k = kind && kinds.includes(kind) ? kind : kinds.find((x) => inGame.some((c) => chartKind(c) === x && c.scenario === scenario)) ?? kinds[0];
+  const ofKind = inGame.filter((c) => chartKind(c) === k);
+  const sizes = [...new Set(ofKind.map((c) => c.players))].sort((a, b) => a - b);
+  const pl = sizes.includes(players) ? players : sizes[0];
+  const stacks = [...new Set(ofKind.filter((c) => c.players === pl).map((c) => c.stack))].sort((a, b) => a - b);
+  const st = stack !== null && stacks.includes(stack) ? stack : stacks.includes(game === 'cash' ? 100 : 40) ? (game === 'cash' ? 100 : 40) : stacks[0];
+  const list = ofKind.filter((c) => c.players === pl && c.stack === st && c.scenario === scenario);
   const chart = list.find((c) => c.id === id) ?? list[0];
   return (
     <div className="chartview">
@@ -260,12 +287,28 @@ export function PreflopChartView() {
           <button key={g} className={g === game ? 'on' : ''} onClick={() => { setGame(g); setId(null); }}>{GAME_LABEL[g]}</button>
         ))}
       </div>
+      {kinds.length > 1 && (
+        <div className="cv-pos">
+          <span>차트</span>
+          {kinds.map((x) => (
+            <button key={x} className={`pill-btn ${x === k ? 'on' : ''}`} onClick={() => { setKind(x); setId(null); }}>{KIND_LABEL[x]}</button>
+          ))}
+        </div>
+      )}
       <div className="cv-pos">
         <span>인원</span>
         {sizes.map((p) => (
-          <button key={p} className={`pill-btn ${p === players ? 'on' : ''}`} onClick={() => { setPlayers(p); setId(null); }}>{p === 2 ? '헤즈업' : `${p}링`}</button>
+          <button key={p} className={`pill-btn ${p === pl ? 'on' : ''}`} onClick={() => { setPlayers(p); setId(null); }}>{p === 2 ? '헤즈업' : `${p}링`}</button>
         ))}
       </div>
+      {stacks.length > 1 && (
+        <div className="cv-pos">
+          <span>스택</span>
+          {stacks.map((x) => (
+            <button key={x} className={`pill-btn ${x === st ? 'on' : ''}`} onClick={() => { setStack(x); setId(null); }}>{x}BB</button>
+          ))}
+        </div>
+      )}
       <div className="seg">
         {(Object.keys(PF_SCENARIO_INFO) as PfScenario[]).map((s) => (
           <button key={s} className={s === scenario ? 'on' : ''} onClick={() => { setScenario(s); setId(null); }}>{PF_SCENARIO_INFO[s].short}</button>
@@ -290,7 +333,7 @@ export function PreflopChartView() {
           <PfGrid chart={chart!} />
           <p className="muted cv-note">
             각 칸은 그 핸드를 어떤 액션으로 몇 % 플레이하는지 색 띠로 보여줍니다(폴드는 오른쪽 어두운 부분). 칸을 누르면 정확한 비율이 나옵니다.
-            <br />출처: {chart!.source}{chart!.solver ? '' : ' — 솔버 결과가 아닌 참고 차트'}
+            <br />출처: {chart!.source}{KIND_NOTE[chartKind(chart!)]}{chart!.note ? ` (${chart!.note})` : ''}
           </p>
         </>
       )}

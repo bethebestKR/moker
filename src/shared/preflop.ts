@@ -27,6 +27,11 @@ export interface PfChartAction {
 export type PfGame = 'cash' | 'mtt';
 export const GAME_LABEL: Record<PfGame, string> = { cash: '캐시', mtt: '토너먼트' };
 
+/** solver = imported solver output, model = our own approximate solver, ref = public reference chart. */
+export type PfKind = 'solver' | 'model' | 'ref';
+export const KIND_LABEL: Record<PfKind, string> = { solver: '솔버 차트', model: '근사 모델', ref: '참고 차트' };
+export const chartKind = (c: Pick<PfChart, 'id' | 'solver'>): PfKind => (c.solver ? 'solver' : c.id.startsWith('model-') ? 'model' : 'ref');
+
 export interface PfChart {
   id: string;
   game: PfGame; // cash game or tournament: strategies differ (rake, antes, ICM, stack depth)
@@ -213,9 +218,12 @@ export interface PfQuiz {
   best: string;
   source: string;
   solver: boolean;
+  kind?: PfKind;
 }
 
 export interface PfFilter {
+  kinds?: PfKind[]; // empty = solver + model when there are any, else everything
+  stacks?: number[];
   games?: PfGame[];
   scenarios?: PfScenario[];
   players?: number[];
@@ -301,8 +309,12 @@ export function pfSeats(c: PfChart): { seats: PfSeat[]; pot: number } {
 }
 
 export function generatePfQuiz(charts: PfChart[], rand: () => number = Math.random, filter: PfFilter = {}): PfQuiz {
+  const avail = new Set(charts.map(chartKind));
+  const kinds: PfKind[] = filter.kinds?.length ? filter.kinds : avail.has('solver') || avail.has('model') ? ['solver', 'model'] : ['ref'];
   const pool = charts.filter(
     (c) =>
+      kinds.includes(chartKind(c)) &&
+      (!filter.stacks?.length || filter.stacks.includes(c.stack)) &&
       (!filter.games?.length || filter.games.includes(c.game)) &&
       (!filter.scenarios?.length || filter.scenarios.includes(c.scenario)) &&
       (!filter.players?.length || filter.players.includes(c.players)) &&
@@ -310,7 +322,9 @@ export function generatePfQuiz(charts: PfChart[], rand: () => number = Math.rand
   );
   if (!pool.length) throw new Error('이 조건에 맞는 차트가 없습니다');
   for (let attempt = 0; attempt < 50; attempt++) {
-    const c = pick(pool, rand);
+    // pick the situation type first so opens are not drowned out by the many vs-open / vs-3-bet charts
+    const scen = pick([...new Set(pool.map((x) => x.scenario))], rand);
+    const c = pick(pool.filter((x) => x.scenario === scen), rand);
     const hands = instructiveHands(c);
     if (!hands.length) continue;
     // weight by combos so suited/offsuit/pairs appear as often as at the table
@@ -327,7 +341,7 @@ export function generatePfQuiz(charts: PfChart[], rand: () => number = Math.rand
       seats, pot, cls: CLASSES[h]!, hole: holeFor(CLASSES[h]!, rand),
       options: fr.map(({ key, label, a }) => ({ key, label, a })),
       freqs: Object.fromEntries(fr.map((o) => [o.key, Math.round(o.f * 100) / 100])),
-      best: best.key, source: c.source, solver: c.solver,
+      best: best.key, source: c.source, solver: c.solver, kind: chartKind(c),
     };
   }
   throw new Error('출제할 핸드가 없습니다');

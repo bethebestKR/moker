@@ -108,22 +108,28 @@ export function PfLegend({ chart }: { chart: PfChart }) {
   );
 }
 
-const spotKey = (c: PfChart) => `${c.game}|${c.players}|${c.scenario}|${c.hero}|${c.villain ?? ''}`;
+let modelCache: Promise<PfChart[]> | null = null;
+function loadModel(): Promise<PfChart[]> {
+  const get = (u: string) =>
+    fetch(u)
+      .then((r) => (r.ok ? (r.json() as Promise<PfChart[]>) : []))
+      .catch(() => [] as PfChart[]);
+  modelCache ??= Promise.all([get('/charts/preflop-model.json'), get('/charts/preflop-model-stacks.json')]).then(([a, b]) => [...a, ...b]);
+  return modelCache;
+}
 
 /** Imported charts plus the built-in reference charts for spots that have no imported chart. */
 export function usePfCharts() {
   const [charts, setCharts] = useState<PfChart[] | null>(null);
   const [error, setError] = useState('');
-  const load = () =>
-    api<{ charts: PfChart[] }>('/study/charts')
-      .then((r) => {
-        const have = new Set(r.charts.map(spotKey));
-        setCharts([...r.charts, ...REFERENCE_CHARTS.filter((c) => !have.has(spotKey(c)))]);
-      })
-      .catch((e) => {
-        setError((e as Error).message);
-        setCharts(REFERENCE_CHARTS);
-      });
+  const load = async () => {
+    // imported solver charts (D1) + our approximate-model charts + public reference charts, all kept side by side
+    const [db, model] = await Promise.all([
+      api<{ charts: PfChart[] }>('/study/charts').then((r) => r.charts).catch((e) => (setError((e as Error).message), [] as PfChart[])),
+      loadModel(),
+    ]);
+    setCharts([...db, ...model, ...REFERENCE_CHARTS]);
+  };
   useEffect(() => {
     load();
   }, []);
