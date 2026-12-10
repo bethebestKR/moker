@@ -16,11 +16,11 @@
    "type": "srp",
    "oop": "BB",
    "ip": "BTN",
-   "flops": 18,
-   "bytes": 381974,
+   "flops": 30,
+   "bytes": 639266,
    "exploitability": {
-    "median": 0.443,
-    "max": 0.493
+    "median": 0.461,
+    "max": 0.499
    }
   },
   {
@@ -29,10 +29,10 @@
    "type": "srp",
    "oop": "BB",
    "ip": "CO",
-   "flops": 18,
-   "bytes": 332749,
+   "flops": 29,
+   "bytes": 538328,
    "exploitability": {
-    "median": 0.477,
+    "median": 0.463,
     "max": 0.498
    }
   },
@@ -42,8 +42,8 @@
    "type": "srp",
    "oop": "BB",
    "ip": "UTG",
-   "flops": 17,
-   "bytes": 238135,
+   "flops": 29,
+   "bytes": 407035,
    "exploitability": {
     "median": 0.474,
     "max": 0.5
@@ -55,10 +55,10 @@
    "type": "srp",
    "oop": "SB",
    "ip": "BB",
-   "flops": 17,
-   "bytes": 516280,
+   "flops": 29,
+   "bytes": 862436,
    "exploitability": {
-    "median": 0.472,
+    "median": 0.468,
     "max": 0.498
    }
   },
@@ -68,11 +68,11 @@
    "type": "3bet",
    "oop": "CO",
    "ip": "BTN",
-   "flops": 17,
-   "bytes": 172392,
+   "flops": 29,
+   "bytes": 294382,
    "exploitability": {
-    "median": 0.457,
-    "max": 0.487
+    "median": 0.45,
+    "max": 0.499
    }
   },
   {
@@ -81,11 +81,11 @@
    "type": "3bet",
    "oop": "BB",
    "ip": "BTN",
-   "flops": 17,
-   "bytes": 196492,
+   "flops": 29,
+   "bytes": 333527,
    "exploitability": {
-    "median": 0.446,
-    "max": 0.483
+    "median": 0.445,
+    "max": 0.496
    }
   }
  ]
