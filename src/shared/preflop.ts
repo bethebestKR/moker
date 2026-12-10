@@ -318,12 +318,20 @@ export function pfSeats(c: PfChart): { seats: PfSeat[]; pot: number } {
   return { seats, pot };
 }
 
+/** Spots where our approximate model is known to be off, kept out of the quiz (the charts stay viewable). */
+const WEAK_MODEL_PAIRS = new Set(['55', '66', '77', '88', '99']);
+export const isWeakModelChart = (c: PfChart): boolean =>
+  chartKind(c) === 'model' && c.game === 'mtt' && c.scenario === 'vsOpen' && c.hero === 'BB'; // tournament BB defence too wide
+export const isWeakModelHand = (c: PfChart, cls: string): boolean =>
+  chartKind(c) === 'model' && c.scenario === 'vsOpen' && c.hero === 'BTN' && c.villain === 'CO' && WEAK_MODEL_PAIRS.has(cls); // small pairs pure 3-bet
+
 export function generatePfQuiz(charts: PfChart[], rand: () => number = Math.random, filter: PfFilter = {}): PfQuiz {
   const avail = new Set(charts.map(chartKind));
   const kinds: PfKind[] = filter.kinds?.length ? filter.kinds : avail.has('solver') || avail.has('model') ? ['solver', 'model'] : ['ref'];
   const pool = charts.filter(
     (c) =>
       kinds.includes(chartKind(c)) &&
+      !isWeakModelChart(c) &&
       (!filter.stacks?.length || filter.stacks.includes(c.stack)) &&
       (!filter.games?.length || filter.games.includes(c.game)) &&
       (!filter.scenarios?.length || filter.scenarios.includes(c.scenario)) &&
@@ -341,6 +349,7 @@ export function generatePfQuiz(charts: PfChart[], rand: () => number = Math.rand
       const rfi = charts.find((o) => o.scenario === 'rfi' && o.hero === c.hero && o.game === c.game && o.players === c.players && o.stack === c.stack && chartKind(o) === chartKind(c));
       if (rfi) hands = hands.filter((h) => rfi.actions.some((x) => x.a !== 'limp' && x.f[h]! >= 25));
     }
+    hands = hands.filter((h) => !isWeakModelHand(c, CLASSES[h]!));
     if (!hands.length) continue;
     // weight by combos so suited/offsuit/pairs appear as often as at the table
     const tot = hands.reduce((t, h) => t + comboCount(CLASSES[h]!), 0);
