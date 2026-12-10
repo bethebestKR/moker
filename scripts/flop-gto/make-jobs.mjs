@@ -167,6 +167,7 @@ export const SETTINGS = {
   target_pct: 0.5,
   max_iters: 1000,
   max_mem_mb: 3000,
+  max_mem_compressed_mb: 6000,
   lead_min: 0.05,
 };
 

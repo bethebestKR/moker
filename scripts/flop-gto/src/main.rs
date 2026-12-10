@@ -31,6 +31,9 @@ struct Settings {
     max_iters: u32,
     /// use 16-bit compression when the uncompressed tree is bigger than this (MB)
     max_mem_mb: f64,
+    /// hard cap for a compressed tree (MB); defaults to max_mem_mb
+    #[serde(default)]
+    max_mem_compressed_mb: Option<f64>,
     /// minimum aggregate frequency (0..1) of an OOP lead for exporting the IP response node
     lead_min: f32,
 }
@@ -191,7 +194,7 @@ fn solve_job(job: &Job, s: &Settings) -> Result<Out, String> {
     let (mem, mem_c) = game.memory_usage();
     let mb = |b: u64| b as f64 / 1048576.0;
     let compressed = mb(mem) > s.max_mem_mb;
-    if compressed && mb(mem_c) > s.max_mem_mb {
+    if compressed && mb(mem_c) > s.max_mem_compressed_mb.unwrap_or(s.max_mem_mb) {
         return Err(format!("tree too large: {:.0} MB even compressed", mb(mem_c)));
     }
     game.allocate_memory(compressed);
