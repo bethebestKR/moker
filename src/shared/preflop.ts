@@ -28,9 +28,11 @@ export type PfGame = 'cash' | 'mtt';
 export const GAME_LABEL: Record<PfGame, string> = { cash: '캐시', mtt: '토너먼트' };
 
 /** solver = imported solver output, model = our own approximate solver, ref = public reference chart. */
-export type PfKind = 'solver' | 'model' | 'ref';
-export const KIND_LABEL: Record<PfKind, string> = { solver: '솔버 차트', model: '근사 모델', ref: '참고 차트' };
-export const chartKind = (c: Pick<PfChart, 'id' | 'solver'>): PfKind => (c.solver ? 'solver' : c.id.startsWith('model-') ? 'model' : 'ref');
+/** summary = simplified solver output published as a free chart (RangeConverter, high-rake). */
+export type PfKind = 'solver' | 'summary' | 'model' | 'ref';
+export const KIND_LABEL: Record<PfKind, string> = { solver: '솔버 차트', summary: '솔버 요약', model: '근사 모델', ref: '참고 차트' };
+export const chartKind = (c: Pick<PfChart, 'id' | 'solver'>): PfKind =>
+  c.solver ? 'solver' : c.id.startsWith('model-') ? 'model' : c.id.startsWith('rc-') ? 'summary' : 'ref';
 
 export interface PfChart {
   id: string;

@@ -13,6 +13,7 @@ import { ProblemBar, useNumbered } from './studyProblems';
 
 const KIND_NOTE: Record<PfKind, string> = {
   solver: '',
+  summary: ' — 솔버 결과를 50% 단위로 단순화한 무료 차트입니다. 레이크가 높은 온라인 게임(5%) 기준이라 레이크 없는 홈게임보다 콜이 좁고 3벳·폴드가 많습니다.',
   model: ' — 직접 계산한 근사 모델입니다(플랍 이후를 에퀴티 실현율로 단순화). 상용 솔버와 다를 수 있습니다.',
   ref: ' — 솔버 결과가 아닌 공개 참고 차트입니다.',
 };
@@ -271,7 +272,7 @@ export function PreflopChartView() {
   const [stack, setStack] = useState<number | null>(null);
   if (!charts) return <div className="empty">불러오는 중…</div>;
   const inGame = charts.filter((c) => c.game === game);
-  const kinds = (['solver', 'model', 'ref'] as PfKind[]).filter((k) => inGame.some((c) => chartKind(c) === k));
+  const kinds = (['solver', 'summary', 'model', 'ref'] as PfKind[]).filter((k) => inGame.some((c) => chartKind(c) === k));
   const k = kind && kinds.includes(kind) ? kind : kinds.find((x) => inGame.some((c) => chartKind(c) === x && c.scenario === scenario)) ?? kinds[0];
   const ofKind = inGame.filter((c) => chartKind(c) === k);
   const sizes = [...new Set(ofKind.map((c) => c.players))].sort((a, b) => a - b);

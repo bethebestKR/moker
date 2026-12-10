@@ -114,7 +114,9 @@ function loadModel(): Promise<PfChart[]> {
     fetch(u)
       .then((r) => (r.ok ? (r.json() as Promise<PfChart[]>) : []))
       .catch(() => [] as PfChart[]);
-  modelCache ??= Promise.all([get('/charts/preflop-model.json'), get('/charts/preflop-model-stacks.json')]).then(([a, b]) => [...a, ...b]);
+  modelCache ??= Promise.all(
+    ['/charts/rangeconverter-6max-100bb.json', '/charts/preflop-model.json', '/charts/preflop-model-stacks.json'].map(get),
+  ).then((l) => l.flat());
   return modelCache;
 }
 
