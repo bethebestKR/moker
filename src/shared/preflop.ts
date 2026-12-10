@@ -366,7 +366,8 @@ export type PfVerdict = 'best' | 'ok' | 'mistake';
 /** best = the most frequent GTO action (or ≥50%); ok = GTO also plays it ≥15% of the time; otherwise a mistake. */
 export function pfVerdict(q: Pick<PfQuiz, 'freqs' | 'best'>, answer: string): PfVerdict {
   const f = q.freqs[answer] ?? 0;
-  if (answer === q.best || f >= 0.5) return 'best';
+  const top = Math.max(...Object.values(q.freqs));
+  if (answer === q.best || f >= 0.5 || f >= top - 1e-9) return 'best'; // ties with the top action count as best
   if (f >= 0.15) return 'ok';
   return 'mistake';
 }

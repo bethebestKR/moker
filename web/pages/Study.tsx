@@ -7,6 +7,8 @@ import {
 } from '../../src/shared/pushfold';
 import { PfQuizCard, PreflopChartView, PreflopPlay } from './StudyPreflop';
 import { POST_LABELS, PostCard, PostflopPlay, postTitle } from './StudyPostflop';
+import { FlopGtoCard, FlopGtoPlay, flopTitle } from './StudyFlopGto';
+import type { FlopGtoQuiz } from '../../src/shared/flopGto';
 import type { PostQuiz } from '../../src/shared/postflop';
 import { PF_SCENARIO_INFO, type PfQuiz, type PfScenario } from '../../src/shared/preflop';
 import {
@@ -50,7 +52,8 @@ import { JumpToProblem, ProblemBar, StarButton, useNumbered, type Category, type
 const CATEGORIES: { key: Category; icon: string; title: string; desc: string }[] = [
   { key: 'preflop', icon: '🃏', title: '프리플랍 레이즈·3벳', desc: '오픈할지, 오픈을 받았을 때 폴드·콜·3벳 중 무엇을 할지 (100BB, 차트 비율로 채점)' },
   { key: 'push', icon: '💥', title: '올인 상황 (토너먼트 숏스택)', desc: '토너먼트 20BB 이하에서 올인할지, 올인을 받았을 때 콜할지 (칩 EV 내시 균형 계산)' },
-  { key: 'post', icon: '🂠', title: '플랍·턴·리버', desc: '앞선 액션과 상대 범위를 보고 올인에 콜이 +EV인지 판단 (정확한 에퀴티 계산)' },
+  { key: 'flopgto', icon: '🧠', title: '플랍 GTO', desc: '플랍에서 체크·베팅·콜·레이즈를 솔버 빈도로 채점 (오픈소스 솔버로 미리 계산)' },
+  { key: 'post', icon: '🂠', title: '플랍·턴·리버 올인 EV', desc: '앞선 액션과 상대 범위를 보고 올인에 콜이 +EV인지 판단 (정확한 에퀴티 계산)' },
 ];
 
 function QuizHub({ D, E, retry, clearRetry, post, onOpenProblem }: {
@@ -92,6 +95,8 @@ function QuizHub({ D, E, retry, clearRetry, post, onOpenProblem }: {
         <QuizPlay D={D} E={E} retry={retry?.cat === 'push' ? (retry.q as Quiz) : null} clearRetry={clearRetry} />
       ) : cat === 'preflop' ? (
         <PreflopPlay retry={retry?.cat === 'preflop' ? (retry.q as PfQuiz) : null} clearRetry={clearRetry} />
+      ) : cat === 'flopgto' ? (
+        <FlopGtoPlay retry={retry?.cat === 'flopgto' ? (retry.q as FlopGtoQuiz) : null} clearRetry={clearRetry} />
       ) : (
         post
       )}
@@ -618,7 +623,7 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
       <div className="qhist-kpis">
         <div><span>전체</span><b>{tot ? Math.round((ok / tot) * 100) : 0}%</b><i>{ok}/{tot}문제</i></div>
         <div><span>최근 24시간</span><b>{today ? Math.round((todayOk / today) * 100) : 0}%</b><i>{todayOk}/{today}문제</i></div>
-        {([['preflop', '프리플랍'], ['push', '올인 상황'], ['post', '플랍 이후']] as const).map(([k, label]) => {
+        {([['preflop', '프리플랍'], ['push', '올인 상황'], ['flopgto', '플랍 GTO'], ['post', '올인 EV']] as const).map(([k, label]) => {
           const rows = k === 'push' ? stats.filter((x) => x.kind === 'open' || x.kind === 'vsShove') : stats.filter((x) => x.kind === k);
           const s = rows.length ? { n: rows.reduce((t, x) => t + x.n, 0), ok: rows.reduce((t, x) => t + x.ok, 0) } : byKind('__none');
           return (
@@ -638,6 +643,8 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
               ...(Object.keys(PF_SCENARIO_INFO) as PfScenario[]).map((t) => [t, PF_SCENARIO_INFO[t].label] as const),
               ...(Object.keys(TYPE_INFO) as QuizType[]).map((t) => [t, TYPE_INFO[t].label] as const),
               ...Object.entries(POST_LABELS),
+              ['srp', '플랍 GTO · 싱글 레이즈 팟'] as const,
+              ['3bet', '플랍 GTO · 3벳 팟'] as const,
             ].map(([t, label]) => {
               const rows = stats.filter((s) => s.type === t);
               const n = rows.reduce((a, s) => a + s.n, 0), k = rows.reduce((a, s) => a + s.ok, 0);
@@ -670,6 +677,32 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
         <div className="qhist-list">
           {items.map((a) => {
             const anyQ = a.quiz as unknown as { category?: string };
+            if (anyQ.category === 'flopgto') {
+              const fq = a.quiz as unknown as FlopGtoQuiz;
+              const lab = (k: string | null) => (k ? fq.options.find((o) => o.key === k)?.label.split(' (')[0] ?? k : '아직 안 풂');
+              return (
+                <div key={a.id} className={`qrow ${a.correct === null ? 'new' : a.correct ? 'ok' : 'bad'}`}>
+                  <div className="qrow-top">
+                    <button className="qrow-head" onClick={() => setOpen(open === a.id ? null : a.id)}>
+                      <span className="mark">{a.correct === null ? '⭐' : a.correct ? '✅' : '❌'}</span>
+                      <span className="cards">{fq.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
+                      <span className="what">
+                        <b>{(fq as { no?: number }).no ? `#${(fq as { no?: number }).no} · ` : ''}{flopTitle(fq)}</b>
+                        <i><span className="nw">내 답 {lab(a.answer)}</span> / <span className="nw">솔버 {lab(fq.best)}</span></i>
+                      </span>
+                      <span className="when">{timeAgo(a.createdAt)}</span>
+                    </button>
+                    <StarButton small no={(fq as { no?: number }).no} />
+                  </div>
+                  {open === a.id && (
+                    <div className="qrow-body">
+                      <FlopGtoCard quiz={fq} answer={a.answer} />
+                      <button className="btn btn-block" onClick={() => onRetry('flopgto', a.quiz)}>{a.correct === null ? '이 문제 풀기' : '이 문제 다시 풀기'}</button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             if (anyQ.category === 'preflop' || anyQ.category === 'post') {
               const pq = a.quiz as unknown as PfQuiz;
               const cat = anyQ.category as Category;

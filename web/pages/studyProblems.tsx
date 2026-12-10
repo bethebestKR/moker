@@ -2,7 +2,7 @@
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../api';
 
-export type Category = 'push' | 'preflop' | 'post';
+export type Category = 'push' | 'preflop' | 'post' | 'flopgto';
 export interface ProblemInfo {
   no: number;
   category: Category;

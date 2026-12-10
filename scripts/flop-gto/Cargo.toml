@@ -1,0 +1,18 @@
+[package]
+name = "moker-flop-gto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later" # links the AGPL postflop-solver; offline tool only, not shipped
+
+[dependencies]
+# b-inary/postflop-solver, checked out next to the app (see README). Not vendored.
+postflop-solver = { path = "../../../../src/postflop-solver", default-features = false, features = ["rayon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

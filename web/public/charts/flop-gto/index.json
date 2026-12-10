@@ -1,0 +1,92 @@
+{
+ "v": 1,
+ "settings": {
+  "game": "cash 6-max 100bb, no rake",
+  "solver": "b-inary/postflop-solver (AGPL-3.0, run offline; only the numbers ship)",
+  "flop": "bet 33%, 75%, raise 3x",
+  "turn": "bet 66%, raise 3x",
+  "river": "bet 66%, raise 3x",
+  "allin": "added when all-in <= 1.5x pot; forced when SPR after call <= 0.15",
+  "target": "exploitability <= 0.5% of pot (max 1000 iterations)"
+ },
+ "scenarios": [
+  {
+   "id": "btn-bb",
+   "file": "btn-bb.json",
+   "type": "srp",
+   "oop": "BB",
+   "ip": "BTN",
+   "flops": 8,
+   "bytes": 168767,
+   "exploitability": {
+    "median": 0.446,
+    "max": 0.493
+   }
+  },
+  {
+   "id": "co-bb",
+   "file": "co-bb.json",
+   "type": "srp",
+   "oop": "BB",
+   "ip": "CO",
+   "flops": 7,
+   "bytes": 128725,
+   "exploitability": {
+    "median": 0.458,
+    "max": 0.481
+   }
+  },
+  {
+   "id": "utg-bb",
+   "file": "utg-bb.json",
+   "type": "srp",
+   "oop": "BB",
+   "ip": "UTG",
+   "flops": 7,
+   "bytes": 100083,
+   "exploitability": {
+    "median": 0.47,
+    "max": 0.48
+   }
+  },
+  {
+   "id": "sb-bb",
+   "file": "sb-bb.json",
+   "type": "srp",
+   "oop": "SB",
+   "ip": "BB",
+   "flops": 7,
+   "bytes": 206699,
+   "exploitability": {
+    "median": 0.475,
+    "max": 0.491
+   }
+  },
+  {
+   "id": "btn3b-co",
+   "file": "btn3b-co.json",
+   "type": "3bet",
+   "oop": "CO",
+   "ip": "BTN",
+   "flops": 7,
+   "bytes": 72673,
+   "exploitability": {
+    "median": 0.457,
+    "max": 0.487
+   }
+  },
+  {
+   "id": "bb3b-btn",
+   "file": "bb3b-btn.json",
+   "type": "3bet",
+   "oop": "BB",
+   "ip": "BTN",
+   "flops": 7,
+   "bytes": 81698,
+   "exploitability": {
+    "median": 0.446,
+    "max": 0.483
+   }
+  }
+ ]
+}

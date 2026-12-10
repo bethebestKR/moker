@@ -1,0 +1,4 @@
+/target/
+/out/
+*.log
+jobs.json

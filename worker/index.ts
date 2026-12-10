@@ -190,12 +190,14 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     let correct: number;
     let kind: string;
     const anyQ = q as { category?: string; options?: unknown[]; freqs?: Record<string, number>; best?: string; scenario?: string; type?: string };
-    if (anyQ?.category === 'preflop') {
-      // options are {key,label}; graded by the chart frequency of the chosen action
+    if (anyQ?.category === 'preflop' || anyQ?.category === 'flopgto') {
+      // options are {key,label}; graded by the chart / solver frequency of the chosen action (ties with the top count)
       const keys = (anyQ.options as { key: string }[]).map((o) => o?.key);
       if (!keys.includes(answer) || !anyQ.freqs) return err('잘못된 답안');
-      correct = answer === anyQ.best || (anyQ.freqs[answer] ?? 0) >= 0.5 ? 1 : 0;
-      kind = 'preflop';
+      const f = anyQ.freqs[answer] ?? 0;
+      const top = Math.max(...Object.values(anyQ.freqs).map(Number));
+      correct = answer === anyQ.best || f >= 0.5 || f >= top - 1e-9 ? 1 : 0;
+      kind = anyQ.category;
     } else if (anyQ?.category === 'post') {
       if (!Array.isArray(anyQ.options) || !anyQ.options.includes(answer)) return err('잘못된 답안');
       correct = anyQ.best === answer ? 1 : 0;
@@ -294,7 +296,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === '/study/problems' && method === 'POST') {
     const raw = await req.text();
     if (raw.length > 8000) return err('too large');
-    const m = raw.match(/^\{"category":"(push|preflop|post)","quiz":(\{[\s\S]*\})\}$/);
+    const m = raw.match(/^\{"category":"(push|preflop|post|flopgto)","quiz":(\{[\s\S]*\})\}$/);
     if (!m) return err('잘못된 문제');
     const r = await env.DB.prepare('INSERT INTO problems (category, quiz, created_at, created_by) VALUES (?, ?, ?, ?) RETURNING no')
       .bind(m[1], m[2], Date.now(), user.id)

@@ -1217,3 +1217,8 @@ button.seat-empty:hover { border-color: var(--green); color: #fff; background: r
 .qrow-top { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
 .qrow-top .qrow-head { flex: 1; min-width: 0; }
 .qrow.new { border-left-color: #f6c453; }
+/* flop GTO */
+.fg-agg { margin: 10px 0 4px; display: grid; gap: 6px; font-size: 13px; }
+.fg-agg span { color: var(--muted, #8a93b2); }
+.fg-aggbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; background: rgba(255,255,255,0.04); }
+.fg-aggbar i { display: block; height: 100%; }
