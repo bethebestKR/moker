@@ -166,7 +166,7 @@ export const SETTINGS = {
   merging_threshold: 0.1,
   target_pct: 0.5,
   max_iters: 1000,
-  max_mem_mb: 6000,
+  max_mem_mb: 3000,
   lead_min: 0.05,
 };
 
