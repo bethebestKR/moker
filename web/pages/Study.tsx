@@ -46,7 +46,7 @@ const GRID = startingGrid();
 
 type Tab = 'daily' | 'quiz' | 'mine' | 'review' | 'chart';
 
-import { JumpToProblem, ProblemBar, useNumbered, type Category, type ProblemInfo } from './studyProblems';
+import { JumpToProblem, ProblemBar, StarButton, useNumbered, type Category, type ProblemInfo } from './studyProblems';
 const CATEGORIES: { key: Category; icon: string; title: string; desc: string }[] = [
   { key: 'preflop', icon: '🃏', title: '프리플랍 레이즈·3벳', desc: '오픈할지, 오픈을 받았을 때 폴드·콜·3벳 중 무엇을 할지 (100BB, 차트 비율로 채점)' },
   { key: 'push', icon: '💥', title: '올인 상황 (토너먼트 숏스택)', desc: '토너먼트 20BB 이하에서 올인할지, 올인을 받았을 때 콜할지 (칩 EV 내시 균형 계산)' },
@@ -157,7 +157,7 @@ export default function Study() {
 function PostflopSlot({ retry, clearRetry }: { retry: unknown; clearRetry: () => void }) {
   return <PostflopPlay retry={retry} clearRetry={clearRetry} />;
 }
-function PostCardSlot({ quiz, answer }: { quiz: unknown; answer: string }) {
+function PostCardSlot({ quiz, answer }: { quiz: unknown; answer: string | null }) {
   return <PostCard quiz={quiz as PostQuiz} answer={answer} />;
 }
 
@@ -555,8 +555,17 @@ function RangeGrid({ range, highlight, color }: { range: string; highlight?: str
 interface Attempt {
   id: string;
   createdAt: number;
-  correct: boolean;
-  answer: QuizAction;
+  /** null = starred but not solved yet */
+  correct: boolean | null;
+  answer: QuizAction | null;
+  quiz: Quiz;
+}
+interface Starred {
+  no: number;
+  starredAt: number;
+  category: Category;
+  last: boolean | null;
+  answer: string | null;
   quiz: Quiz;
 }
 interface KindStat {
@@ -570,15 +579,23 @@ interface KindStat {
 }
 
 function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category, q: unknown) => void }) {
-  const [filter, setFilter] = useState<'all' | 'wrong' | 'right'>('all');
+  const [filter, setFilter] = useState<'all' | 'wrong' | 'right' | 'star'>('all');
   const [items, setItems] = useState<Attempt[] | null>(null);
   const [stats, setStats] = useState<KindStat[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(true);
 
   const load = useCallback(
-    (before?: number) =>
-      api<{ attempts: Attempt[]; stats: KindStat[] }>(`/study/attempts?filter=${filter}${before ? `&before=${before}` : ''}`).then((r) => {
+    (before?: number): Promise<void> =>
+      filter === 'star'
+        ? api<{ stars: Starred[] }>('/study/stars').then((r) => {
+            setItems(r.stars.map((x) => ({
+              id: `star-${x.no}`, createdAt: x.starredAt, correct: x.last, answer: x.answer as QuizAction | null,
+              quiz: { ...x.quiz, no: x.no } as Quiz,
+            })));
+            setMore(false);
+          })
+        : api<{ attempts: Attempt[]; stats: KindStat[] }>(`/study/attempts?filter=${filter}${before ? `&before=${before}` : ''}`).then((r) => {
         setItems((prev) => (before ? [...(prev ?? []), ...r.attempts] : r.attempts));
         setStats(r.stats);
         setMore(r.attempts.length === 50);
@@ -641,9 +658,14 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
         <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>전체</button>
         <button className={filter === 'wrong' ? 'on' : ''} onClick={() => setFilter('wrong')}>틀린 문제</button>
         <button className={filter === 'right' ? 'on' : ''} onClick={() => setFilter('right')}>맞은 문제</button>
+        <button className={filter === 'star' ? 'on' : ''} onClick={() => setFilter('star')}>⭐ 별표</button>
       </div>
       {items === null ? null : items.length === 0 ? (
-        <div className="empty"><b>{filter === 'wrong' ? '틀린 문제가 없습니다' : '아직 푼 문제가 없습니다'}</b>"문제 풀기"에서 시작하세요</div>
+        filter === 'star' ? (
+          <div className="empty"><b>별표한 문제가 없습니다</b>문제 번호 옆 ☆를 누르면 여기에 모아 둘 수 있어요</div>
+        ) : (
+          <div className="empty"><b>{filter === 'wrong' ? '틀린 문제가 없습니다' : '아직 푼 문제가 없습니다'}</b>"문제 풀기"에서 시작하세요</div>
+        )
       ) : (
         <div className="qhist-list">
           {items.map((a) => {
@@ -654,20 +676,23 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
               const pf = cat === 'preflop';
               const optLabel = (k: string) => (pf ? pq.options.find((o) => o.key === k)?.label ?? k : ({ call: '콜', fold: '폴드' } as Record<string, string>)[k] ?? k);
               return (
-                <div key={a.id} className={`qrow ${a.correct ? 'ok' : 'bad'}`}>
-                  <button className="qrow-head" onClick={() => setOpen(open === a.id ? null : a.id)}>
-                    <span className="mark">{a.correct ? '✅' : '❌'}</span>
+                <div key={a.id} className={`qrow ${a.correct === null ? 'new' : a.correct ? 'ok' : 'bad'}`}>
+                  <div className="qrow-top">
+                <button className="qrow-head" onClick={() => setOpen(open === a.id ? null : a.id)}>
+                    <span className="mark">{a.correct === null ? '⭐' : a.correct ? '✅' : '❌'}</span>
                     <span className="cards">{pq.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
                     <span className="what">
                       <b>{(a.quiz as { no?: number }).no ? `#${(a.quiz as { no?: number }).no} · ` : ''}{pf ? `${pq.game === 'mtt' ? '토너' : '캐시'} · ${pq.players}명 · ${pq.stack}BB · ${pq.hero} · ${PF_SCENARIO_INFO[pq.scenario].label}` : postTitle(a.quiz)}</b>
-                      <i><span className="nw">내 답 {optLabel(a.answer)}</span> / <span className="nw">GTO {optLabel(pq.best)}</span></i>
+                      <i><span className="nw">내 답 {a.answer ? optLabel(a.answer) : '아직 안 풂'}</span> / <span className="nw">{pf ? 'GTO' : 'EV 정답'} {optLabel(pq.best)}</span></i>
                     </span>
                     <span className="when">{timeAgo(a.createdAt)}</span>
                   </button>
+                  <StarButton small no={(a.quiz as { no?: number }).no} />
+                  </div>
                   {open === a.id && (
                     <div className="qrow-body">
                       {pf ? <PfQuizCard quiz={pq} answer={a.answer} /> : <PostCardSlot quiz={a.quiz} answer={a.answer} />}
-                      <button className="btn btn-block" onClick={() => onRetry(cat, a.quiz)}>이 문제 다시 풀기</button>
+                      <button className="btn btn-block" onClick={() => onRetry(cat, a.quiz)}>{a.correct === null ? '이 문제 풀기' : '이 문제 다시 풀기'}</button>
                     </div>
                   )}
                 </div>
@@ -676,20 +701,23 @@ function QuizHistory({ D, onRetry }: { D: PushFoldData; onRetry: (cat: Category,
             const q = a.quiz;
             const hero = q.seats[q.heroIdx]!;
             return (
-              <div key={a.id} className={`qrow ${a.correct ? 'ok' : 'bad'}`}>
+              <div key={a.id} className={`qrow ${a.correct === null ? 'new' : a.correct ? 'ok' : 'bad'}`}>
+                <div className="qrow-top">
                 <button className="qrow-head" onClick={() => setOpen(open === a.id ? null : a.id)}>
-                  <span className="mark">{a.correct ? '✅' : '❌'}</span>
+                  <span className="mark">{a.correct === null ? '⭐' : a.correct ? '✅' : '❌'}</span>
                   <span className="cards">{q.hole.map((c) => <PCard key={c} card={c} w={24} />)}</span>
                   <span className="what">
                     <b>{(q as { no?: number }).no ? `#${(q as { no?: number }).no} · ` : ''}{q.spot.players}명 · {q.spot.stack}BB · {hero.pos}{q.type && TYPE_INFO[q.type] ? ` · ${TYPE_INFO[q.type].label}` : ''}{q.level ? ` · ${LEVEL_INFO[q.level].label}` : ''}</b>
-                    <i>{q.kind === 'open' ? '먼저 올인/폴드' : `${q.seats[q.shoverIdx!]!.pos} 올인에 대응`} · <span className="nw">내 답 {ACTION_LABEL[a.answer]}</span> / <span className="nw">GTO {q.best === 'either' ? '둘 다' : ACTION_LABEL[q.best]}</span></i>
+                    <i>{q.kind === 'open' ? '먼저 올인/폴드' : `${q.seats[q.shoverIdx!]!.pos} 올인에 대응`} · <span className="nw">내 답 {a.answer ? ACTION_LABEL[a.answer] : '아직 안 풂'}</span> / <span className="nw">GTO {q.best === 'either' ? '둘 다' : ACTION_LABEL[q.best]}</span></i>
                   </span>
                   <span className="when">{timeAgo(a.createdAt)}</span>
                 </button>
+                <StarButton small no={(q as { no?: number }).no} />
+                </div>
                 {open === a.id && (
                   <div className="qrow-body">
                     <QuizCard quiz={q} answer={a.answer} D={D} />
-                    <button className="btn btn-block" onClick={() => onRetry('push', q)}>이 문제 다시 풀기</button>
+                    <button className="btn btn-block" onClick={() => onRetry('push', q)}>{a.correct === null ? '이 문제 풀기' : '이 문제 다시 풀기'}</button>
                   </div>
                 )}
               </div>

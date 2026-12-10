@@ -1209,3 +1209,11 @@ button.seat-empty:hover { border-color: var(--green); color: #fff; background: r
 .qb.kind-model { background: rgba(246, 196, 83, 0.18); color: var(--gold); }
 .qb.kind-solver { background: rgba(34, 180, 110, 0.18); color: #4ade80; }
 .qb.kind-summary { background: rgba(96, 165, 250, 0.18); color: #93c5fd; }
+/* star toggle */
+.pstar { background: none; border: 1px solid var(--line, #2a3352); color: var(--muted, #8a93b2); border-radius: 999px; width: 34px; height: 34px; font-size: 18px; line-height: 1; cursor: pointer; flex: none; }
+.pstar.on { color: #f6c453; border-color: rgba(246, 196, 83, 0.5); background: rgba(246, 196, 83, 0.1); }
+.pstar.sm { width: 28px; height: 28px; font-size: 15px; }
+.pstar:disabled { opacity: 0.6; }
+.qrow-top { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.qrow-top .qrow-head { flex: 1; min-width: 0; }
+.qrow.new { border-left-color: #f6c453; }

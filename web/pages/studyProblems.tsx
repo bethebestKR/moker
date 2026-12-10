@@ -1,5 +1,5 @@
 // Numbered problems: every problem shown gets a number ("#123") that friends can share and open directly.
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../api';
 
 export type Category = 'push' | 'preflop' | 'post';
@@ -33,6 +33,66 @@ export function useNumbered<T extends object>(
   }, [quiz]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+// ------------------------------------------------------------------ stars (shared across every star button)
+
+let starSet: Set<number> | null = null;
+let starLoad: Promise<void> | null = null;
+const starSubs = new Set<() => void>();
+const emitStars = () => starSubs.forEach((f) => f());
+function loadStars() {
+  starLoad ??= api<{ nos: number[] }>('/study/stars?ids=1')
+    .then((r) => { starSet = new Set(r.nos); emitStars(); })
+    .catch(() => { starLoad = null; });
+  return starLoad;
+}
+/** Is problem `no` starred? (null while loading) */
+export function useStar(no?: number): boolean | null {
+  const v = useSyncExternalStore(
+    (f) => { starSubs.add(f); return () => starSubs.delete(f); },
+    () => (starSet && no ? starSet.has(no) : null),
+  );
+  useEffect(() => { if (no && !starSet) loadStars(); }, [no]);
+  return v;
+}
+export async function toggleStar(no: number, on: boolean) {
+  await loadStars();
+  const prev = new Set(starSet ?? []);
+  starSet = new Set(prev);
+  if (on) starSet.add(no); else starSet.delete(no);
+  emitStars(); // optimistic
+  try {
+    await api(`/study/stars/${no}`, undefined, on ? 'PUT' : 'DELETE');
+  } catch (e) {
+    starSet = prev;
+    emitStars();
+    throw e;
+  }
+}
+
+/** ☆ / ★ toggle for a numbered problem. */
+export function StarButton({ no, small }: { no?: number; small?: boolean }) {
+  const on = useStar(no);
+  const [busy, setBusy] = useState(false);
+  if (!no) return null;
+  return (
+    <button
+      type="button"
+      className={`pstar ${on ? 'on' : ''} ${small ? 'sm' : ''}`}
+      aria-pressed={!!on}
+      aria-label={on ? '별표 해제' : '별표 달기'}
+      title={on ? '별표 해제' : '별표 달기 (내 기록 → 별표에서 다시 보기)'}
+      disabled={busy || on === null}
+      onClick={(e) => {
+        e.stopPropagation();
+        setBusy(true);
+        toggleStar(no, !on).catch(() => {}).finally(() => setBusy(false));
+      }}
+    >
+      {on ? '★' : '☆'}
+    </button>
+  );
+}
+
 export const problemLink = (no: number) => `${location.origin}/study?p=${no}`;
 
 /** "#123" tag with a share button, plus (after answering) who else solved it. */
@@ -62,6 +122,7 @@ export function ProblemBar({ no, answered, label }: { no?: number; answered: boo
     <div className="pbar">
       <span className="pno">{no ? `#${no}` : '#…'}</span>
       <span className="plabel">{label}</span>
+      <StarButton no={no} />
       {no && <button className="btn btn-sm pshare" onClick={share}>{copied ? '복사됨 ✓' : '공유'}</button>}
       {info && (
         <div className="pwho">

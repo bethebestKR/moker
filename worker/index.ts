@@ -319,6 +319,40 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     );
   }
 
+  // ---------- starred problems ----------
+  if (path === '/study/stars' && method === 'GET') {
+    // ?ids=1 -> just the numbers (to paint the star buttons); otherwise the problems with my last result
+    if (url.searchParams.get('ids')) {
+      const { results } = await env.DB.prepare('SELECT problem_no AS no FROM problem_stars WHERE user_id = ? ORDER BY created_at DESC LIMIT 1000')
+        .bind(user.id).all<{ no: number }>();
+      return json({ nos: results.map((r) => r.no) });
+    }
+    const { results } = await env.DB.prepare(
+      `SELECT s.problem_no AS no, s.created_at AS starredAt, p.category, p.quiz,
+         (SELECT a.correct FROM quiz_attempts a WHERE a.user_id = s.user_id AND a.problem_no = s.problem_no ORDER BY a.created_at DESC LIMIT 1) AS last,
+         (SELECT a.answer FROM quiz_attempts a WHERE a.user_id = s.user_id AND a.problem_no = s.problem_no ORDER BY a.created_at DESC LIMIT 1) AS answer
+       FROM problem_stars s JOIN problems p ON p.no = s.problem_no WHERE s.user_id = ? ORDER BY s.created_at DESC LIMIT 200`,
+    ).bind(user.id).all<{ no: number; starredAt: number; category: string; quiz: string; last: number | null; answer: string | null }>();
+    const rows = results
+      .map((r) => `{"no":${r.no},"starredAt":${r.starredAt},"category":"${r.category}","last":${r.last === null ? 'null' : r.last ? 'true' : 'false'},"answer":${JSON.stringify(r.answer)},"quiz":${r.quiz}}`)
+      .join(',');
+    return new Response(`{"stars":[${rows}]}`, { headers: { 'content-type': 'application/json; charset=utf-8' } });
+  }
+  const sm = path.match(/^\/study\/stars\/(\d+)$/);
+  if (sm && (method === 'PUT' || method === 'DELETE')) {
+    const no = Number(sm[1]);
+    if (method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM problem_stars WHERE user_id = ? AND problem_no = ?').bind(user.id, no).run();
+      return json({ starred: false });
+    }
+    const p = await env.DB.prepare('SELECT no FROM problems WHERE no = ?').bind(no).first();
+    if (!p) return err('없는 문제 번호입니다', 404);
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM problem_stars WHERE user_id = ?').bind(user.id).first<{ n: number }>();
+    if (n!.n >= 1000) return err('별표는 1000개까지 달 수 있습니다');
+    await env.DB.prepare('INSERT OR IGNORE INTO problem_stars (user_id, problem_no, created_at) VALUES (?, ?, ?)').bind(user.id, no, Date.now()).run();
+    return json({ starred: true });
+  }
+
   // ---------- preflop charts ----------
   if (path === '/study/charts' && method === 'GET') {
     const { results } = await env.DB.prepare('SELECT data FROM preflop_charts ORDER BY id').all<{ data: string }>();

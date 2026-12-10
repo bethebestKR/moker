@@ -7,13 +7,18 @@ import type { QuizLevel } from './quiz';
 import { cardIndex, cardName, evalMasks, HI, P5, STR } from './fasteval';
 
 export type Street = 'flop' | 'turn' | 'river';
-/** river bluff-catcher / drawing hand vs shove / made hand vs shove (flop/turn) */
-export type PostType = 'bluffcatch' | 'draw' | 'made';
+/** river bluff-catcher / drawing hand vs shove / made hand vs shove (flop/turn) /
+ *  strong-but-beatable river hand on a scary runout / unpaired overcards vs a flop jam /
+ *  pair + draw on a turn that completed many of the villain's draws */
+export type PostType = 'bluffcatch' | 'draw' | 'made' | 'riverStrong' | 'overcards' | 'comboTurn';
 
 export const POST_TYPE_INFO: Record<PostType, { label: string; desc: string }> = {
   bluffcatch: { label: '리버 블러프 캐치', desc: '리버 올인을 원페어급 핸드로 받을지 결정' },
   draw: { label: '드로우 vs 올인', desc: '플랍·턴에서 드로우로 상대 올인을 받을지 결정' },
   made: { label: '메이드 핸드 vs 올인', desc: '플랍·턴에서 강하지만 넛은 아닌 핸드로 올인을 받을지 결정' },
+  riverStrong: { label: '리버 강한 핸드', desc: '무서운 런아웃의 리버에서 투페어·셋·스트레이트·넛 아닌 플러시로 올인을 받을지 결정' },
+  overcards: { label: '오버카드 vs 올인', desc: '3벳·4벳 팟이나 체크레이즈 후 플랍 올인을 페어 없는 오버카드로 받을지 결정 (SPR 계산)' },
+  comboTurn: { label: '턴 페어+드로우', desc: '상대 드로우가 많이 완성된 턴에서 페어+드로우로 올인을 받을지 결정' },
 };
 
 export const STREET_LABEL: Record<Street, string> = { flop: '플랍', turn: '턴', river: '리버' };
@@ -108,6 +113,15 @@ const RANGES = {
   bbDefend: '22-JJ, A2s-AQs, K2s-KQs, Q5s+, J7s+, T7s+, 96s+, 85s+, 74s+, 63s+, 53s+, 43s, A7o-AQo, K9o-KQo, Q9o+, J9o+, T9o, 98o',
   threeBet: '99+, A9s+, KTs+, QTs+, JTs, T9s, 98s, 87s, A5s-A2s, AJo+, KQo',
   call3Bet: '22-QQ, A9s-AQs, KTs+, QTs+, JTs, T9s, 98s, 87s, 76s, AJo-AQo, KQo',
+  // blind vs blind: SB raise-or-fold to 3BB (~50%), BB flat vs that (3-bets JJ+, AQs+, AQo+)
+  openSB: '22+, A2s+, K2s+, Q2s+, J5s+, T6s+, 96s+, 85s+, 74s+, 63s+, 53s+, 43s, A2o+, K5o+, Q8o+, J8o+, T8o+, 98o, 87o',
+  bbVsSB: '22-TT, A2s-AJs, K2s-KQs, Q2s+, J5s+, T6s+, 96s+, 85s+, 74s+, 63s+, 53s+, 43s, A2o-AJo, K7o-KQo, Q8o+, J8o+, T8o+, 98o, 87o',
+  // SB 3-bet vs a BTN open (~14%) and BTN's flat (4-bets KK+, AK)
+  sb3Bet: '77+, A8s+, A5s-A3s, K9s+, QTs+, JTs, T9s, 98s, 87s, ATo+, KJo+',
+  btnCall3Bet: '22-QQ, A2s-AQs, K9s+, Q9s+, J9s+, T8s+, 97s+, 86s+, 75s+, 65s, 54s, ATo-AQo, KJo+, QJo',
+  // 4-bet (value + A5s/A4s blockers) and the 3-bettor's flat of a 4-bet (QQ-TT, AK, AQs, AJs, KQs)
+  fourBet: 'QQ+, AKs, AKo, A5s-A4s',
+  call4Bet: 'TT-QQ, AQs+, AJs, KQs, AKo',
 };
 type RangeKey = keyof typeof RANGES;
 
@@ -138,21 +152,22 @@ function rangeCombos(k: RangeKey) {
 
 type Made =
   | 'boat' | 'flush' | 'straight' | 'set' | 'trips' | 'twopair' | 'overpair' | 'tptk' | 'tpwk' | 'second' | 'weak' | 'none';
-type Cat = Made | 'combo' | 'pairdraw' | 'fd' | 'oesd' | 'missfd' | 'missst';
+type Cat = Made | 'combo' | 'pairdraw' | 'fd' | 'oesd' | 'missfd' | 'missst' | 'overs';
 
 const CAT_LABEL: Record<Cat, string> = {
   boat: '풀하우스 이상', flush: '플러시', straight: '스트레이트', set: '셋', trips: '트립스', twopair: '투페어',
   overpair: '오버페어', tptk: '탑페어 (좋은 키커)', tpwk: '탑페어 (약한 키커)', second: '미들 페어', weak: '약한 페어',
   none: '노페어', combo: '콤보 드로우 (플러시+스트레이트)', pairdraw: '페어 + 드로우', fd: '플러시 드로우', oesd: '양방 스트레이트 드로우',
-  missfd: '놓친 플러시 드로우', missst: '놓친 스트레이트 드로우',
+  missfd: '놓친 플러시 드로우', missst: '놓친 스트레이트 드로우', overs: '오버카드 두 장 (노페어)',
 };
 const CAT_ORDER: Cat[] = [
   'boat', 'flush', 'straight', 'set', 'trips', 'twopair', 'overpair', 'tptk', 'tpwk',
-  'combo', 'pairdraw', 'fd', 'oesd', 'missfd', 'missst', 'second', 'weak', 'none',
+  'combo', 'pairdraw', 'fd', 'oesd', 'missfd', 'missst', 'second', 'overs', 'weak', 'none',
 ];
 const VALUE = new Set<Cat>(['boat', 'flush', 'straight', 'set', 'trips', 'twopair', 'overpair', 'tptk', 'tpwk']);
 
-interface Info { made: Made; fd: boolean; sd: number } // sd: straight-draw out ranks (2 = open-ended / double gutter)
+// sd: straight-draw out ranks (2 = open-ended / double gutter); ov: both hole cards above the top board card
+interface Info { made: Made; fd: boolean; sd: number; ov: boolean }
 
 function masks(cards: number[]) {
   const m = [0, 0, 0, 0];
@@ -161,14 +176,33 @@ function masks(cards: number[]) {
 }
 const score = (m: number[]) => evalMasks(m[0]!, m[1]!, m[2]!, m[3]!);
 
+/** Per-board facts that classify() needs for every combo (cached per board array). */
+interface BoardCtx { bm: number[]; bs: number; bcat: number; brm: number; u: number[]; rc: Int8Array; sc: number[] }
+const boardCtxCache = new WeakMap<number[], BoardCtx>();
+function boardCtx(board: number[]): BoardCtx {
+  let x = boardCtxCache.get(board);
+  if (!x) {
+    const bm = masks(board), bs = score(bm);
+    const brm = bm[0]! | bm[1]! | bm[2]! | bm[3]!;
+    const u: number[] = []; // distinct board ranks, high to low
+    for (let r = 12; r >= 0; r--) if (brm & (1 << r)) u.push(r);
+    const rc = new Int8Array(13), sc = [0, 0, 0, 0];
+    for (const c of board) { rc[c >> 2]!++; sc[c & 3]!++; }
+    x = { bm, bs, bcat: Math.floor(bs / P5), brm, u, rc, sc };
+    boardCtxCache.set(board, x);
+  }
+  return x;
+}
+
 function classify(h: [number, number], board: number[]): Info {
-  const all = masks([h[0], h[1], ...board]);
-  const bm = masks(board);
-  const s = score(all), bs = score(bm);
-  const cat = Math.floor(s / P5), bcat = Math.floor(bs / P5);
-  const brm = bm[0]! | bm[1]! | bm[2]! | bm[3]!;
+  const { bm, bs, bcat, brm, u, rc, sc } = boardCtx(board);
+  const all = bm.slice();
+  all[h[0] & 3]! |= 1 << (h[0] >> 2);
+  all[h[1] & 3]! |= 1 << (h[1] >> 2);
+  const s = score(all);
+  const cat = Math.floor(s / P5);
   const rm = all[0]! | all[1]! | all[2]! | all[3]!;
-  const cnt = (r: number) => board.reduce((n, c) => n + ((c >> 2) === r ? 1 : 0), 0);
+  const cnt = (r: number) => rc[r]!;
   const h1 = Math.max(h[0] >> 2, h[1] >> 2), h2 = Math.min(h[0] >> 2, h[1] >> 2);
   let made: Made | null = null;
   const improves = s > bs; // the hole cards matter (not just playing the board)
@@ -177,8 +211,6 @@ function classify(h: [number, number], board: number[]): Info {
   else if (cat === 4 && improves) made = 'straight';
   else if (cat === 3 && bcat < 3) made = h1 === h2 ? 'set' : 'trips';
   if (!made) {
-    const u: number[] = []; // distinct board ranks, high to low
-    for (let r = 12; r >= 0; r--) if (brm & (1 << r)) u.push(r);
     if (h1 === h2) {
       made = h1 > u[0]! ? 'overpair' : u.length > 1 && h1 > u[1]! ? 'second' : 'weak';
     } else {
@@ -196,8 +228,7 @@ function classify(h: [number, number], board: number[]): Info {
     for (const c of h) {
       const st = c & 3;
       const nh = ((h[0] & 3) === st ? 1 : 0) + ((h[1] & 3) === st ? 1 : 0);
-      let nb = 0;
-      for (const b of board) if ((b & 3) === st) nb++;
+      const nb = sc[st]!;
       if (nh + nb !== 4 || cat >= 5) continue;
       if (nh === 2 || (c >> 2) >= 11) fd = true;
     }
@@ -207,7 +238,7 @@ function classify(h: [number, number], board: number[]): Info {
         if (STR[rm | (1 << r)]! >= 0 && STR[brm | (1 << r)]! < 0) sd++;
       }
   }
-  return { made, fd, sd };
+  return { made, fd, sd, ov: made === 'none' && h2 > 31 - Math.clz32(brm) };
 }
 
 const MISSED = new Set<Made>(['weak', 'none']);
@@ -218,6 +249,7 @@ function primary(i: Info, river: boolean, prev?: Info): Cat {
     if ((i.fd || i.sd >= 2) && (i.made === 'second' || i.made === 'weak')) return 'pairdraw';
     if (i.fd) return 'fd';
     if (i.sd >= 2) return 'oesd';
+    if (i.ov) return 'overs';
   } else if (prev && MISSED.has(i.made)) {
     if (prev.fd) return 'missfd';
     if (prev.sd >= 2) return 'missst';
@@ -305,18 +337,23 @@ interface Built {
   checked: Street[]; // earlier streets that were checked through
   pot: number;
   inv: number; // chips each player has put in before the shove street
+  /** villain's jam rule when it differs from the street default (4-bet pots) */
+  jam?: JamRule;
+  /** extra note for the pot in the jam line (jam over a raise: pot includes villain's call of the raise) */
+  potNote?: string;
 }
 
 const OPEN_OF: Record<string, RangeKey> = { HJ: 'openHJ', CO: 'openCO', BTN: 'openBTN' };
 const STREETS: Street[] = ['flop', 'turn', 'river'];
 
-/** Villain bets each street before `street`, hero calls (hero OOP checks first unless `heroIP`). */
+/** Villain bets each street before `street`, hero calls (hero OOP checks first unless `heroIP`); [0, 0] = checked through. */
 function barrels(st: Built, upto: Street, villain: string, heroIP: boolean, sizes: [number, number][], rand: () => number) {
   const n = STREETS.indexOf(upto);
   for (let k = 0; k < n; k++) {
     const [lo, hi] = sizes[k] ?? [0.5, 0.75];
     if (lo === 0) {
       st.lines.push({ street: STREETS[k]!, text: heroIP ? `${villain} 체크, 나도 체크` : `내가 체크, ${villain} 체크` });
+      st.checked.push(STREETS[k]!);
       continue;
     }
     const b = half(st.pot * (lo + rand() * (hi - lo)));
@@ -329,10 +366,56 @@ function barrels(st: Built, upto: Street, villain: string, heroIP: boolean, size
   }
 }
 
+/** Hero bets each street before `street`, villain calls (hero acts first); [0, 0] = checked through. */
+function heroBets(st: Built, upto: Street, villain: string, sizes: [number, number][], rand: () => number) {
+  const n = STREETS.indexOf(upto);
+  for (let k = 0; k < n; k++) {
+    const [lo, hi] = sizes[k] ?? [0.5, 0.75];
+    if (lo === 0) {
+      st.lines.push({ street: STREETS[k]!, text: `내가 체크, ${villain} 체크` });
+      st.checked.push(STREETS[k]!);
+      continue;
+    }
+    const b = half(st.pot * (lo + rand() * (hi - lo)));
+    st.lines.push({ street: STREETS[k]!, text: `내가 ${fmt(b)} 벳, ${villain} 콜 (팟 ${fmt(st.pot + 2 * b)})` });
+    st.pot += 2 * b;
+    st.inv += b;
+  }
+}
+
+/** Flop: someone bets `c`, the other raises to `r`, the bettor calls (pot grows by 2r). */
+function flopRaise(st: Built, text: (c: string, r: string, pot: string) => string, rand: () => number) {
+  const c = half(st.pot * (0.33 + rand() * 0.17));
+  const r = half(c * (3 + rand() * 0.6));
+  st.lines.push({ street: 'flop', text: text(fmt(c), fmt(r), fmt(st.pot + 2 * r)) });
+  st.pot += 2 * r;
+  st.inv += r;
+}
+
+type Kind = 'bbDefend' | 'cr' | 'threeBetOOP' | 'threeBetIP' | 'sbOpen' | 'bbVsSb' | 'btn3' | 'sb3' | 'fourBet' | 'bbXR';
+/** Streets on which each line can end in a jam that is 0.5x..2x pot with 35..100BB stacks. */
+const KIND_STREETS: Record<Kind, Street[]> = {
+  bbDefend: ['river'],
+  cr: ['turn', 'river'],
+  threeBetOOP: ['flop', 'turn', 'river'],
+  threeBetIP: ['flop', 'turn'],
+  sbOpen: ['turn', 'river'],
+  bbVsSb: ['turn', 'river'],
+  btn3: ['flop', 'turn', 'river'],
+  sb3: ['turn', 'river'],
+  fourBet: ['flop'],
+  bbXR: ['flop'],
+};
+const KINDS = Object.keys(KIND_STREETS) as Kind[];
+
+/** The 4-bettor's flop jam at SPR ~1.5-2: nearly the whole (narrow) range, A5s/A4s air only sometimes. */
+const JAM_4BET: JamRule = {
+  always: ['boat', 'flush', 'straight', 'set', 'trips', 'twopair', 'overpair', 'tptk', 'tpwk', 'combo', 'pairdraw', 'fd', 'oesd', 'second', 'overs'],
+  maybe: [['weak', 0.6], ['none', 0.35]],
+};
+
 function buildTemplate(street: Street, rand: () => number): Built {
-  const opts: string[] =
-    street === 'river' ? ['bbDefend', 'cr', 'threeBetOOP'] : street === 'turn' ? ['cr', 'threeBetOOP', 'threeBetIP'] : ['threeBetOOP', 'threeBetIP'];
-  const kind = pick(opts, rand);
+  const kind = pick(KINDS.filter((k) => KIND_STREETS[k].includes(street)), rand);
   if (kind === 'bbDefend') {
     // villain opens, hero defends the BB; villain barrels flop and turn and jams the river
     const v = pick(['HJ', 'CO', 'BTN'], rand);
@@ -350,16 +433,82 @@ function buildTemplate(street: Street, rand: () => number): Built {
       heroPos: h, villainPos: 'BB', heroRange: OPEN_OF[h]!, villainRange: 'bbDefend',
       pre: `내가 ${h}에서 2.5BB 오픈, BB 콜`, lines: [], shovePrefix: 'BB', prePot: 5.5, checked: [], pot: 5.5, inv: 2.5,
     };
-    const c = half(5.5 * (0.33 + rand() * 0.2));
-    const r = half(c * (3 + rand() * 0.6));
-    st.lines.push({ street: 'flop', text: `BB 체크, 내가 ${fmt(c)} 벳, BB ${fmt(r)}로 체크레이즈, 내가 콜 (팟 ${fmt(5.5 + 2 * r)})` });
-    st.pot += 2 * r;
-    st.inv += r;
+    flopRaise(st, (c, r, pot) => `BB 체크, 내가 ${c} 벳, BB ${r}로 체크레이즈, 내가 콜 (팟 ${pot})`, rand);
     if (street === 'river') {
       st.lines.push({ street: 'turn', text: 'BB 체크, 나도 체크' });
       st.checked.push('turn');
     }
     return st;
+  }
+  if (kind === 'bbXR') {
+    // villain opens, hero defends the BB and check-raises the flop c-bet; villain jams over the raise
+    const v = pick(['HJ', 'CO', 'BTN'], rand);
+    const st: Built = {
+      heroPos: 'BB', villainPos: v, heroRange: 'bbDefend', villainRange: OPEN_OF[v]!,
+      pre: `${v} 2.5BB 오픈, 내가 BB에서 콜`, lines: [], shovePrefix: '', prePot: 5.5, checked: [], pot: 5.5, inv: 2.5,
+    };
+    const c = half(5.5 * (0.33 + rand() * 0.17));
+    const r = half(c * (3 + rand() * 0.6));
+    st.shovePrefix = `내가 체크, ${v} ${fmt(c)} 벳, 내가 ${fmt(r)}로 체크레이즈, ${v}`;
+    st.potNote = `내가 더 낼 금액 기준, 팟은 ${v}의 ${fmt(r)} 콜분 포함`;
+    st.pot += 2 * r;
+    st.inv += r;
+    return st;
+  }
+  if (kind === 'sbOpen') {
+    // blind vs blind, hero is the SB opener (OOP): BB raises the flop c-bet and jams the turn,
+    // or calls the c-bet, bets the turn and jams the river
+    const st: Built = {
+      heroPos: 'SB', villainPos: 'BB', heroRange: 'openSB', villainRange: 'bbVsSB',
+      pre: '모두 폴드, 내가 SB에서 3BB 오픈, BB 콜', lines: [], shovePrefix: '내가 체크, BB', prePot: 6, checked: [], pot: 6, inv: 3,
+    };
+    if (street === 'turn') flopRaise(st, (c, r, pot) => `내가 ${c} 벳, BB ${r}로 레이즈, 내가 콜 (팟 ${pot})`, rand);
+    else {
+      heroBets(st, 'turn', 'BB', [[0.33, 0.5]], rand);
+      const t = half(st.pot * (0.5 + rand() * 0.25));
+      st.lines.push({ street: 'turn', text: `내가 체크, BB ${fmt(t)} 벳, 내가 콜 (팟 ${fmt(st.pot + 2 * t)})` });
+      st.pot += 2 * t;
+      st.inv += t;
+    }
+    return st;
+  }
+  if (kind === 'bbVsSb') {
+    // blind vs blind, hero defends the BB (IP): SB barrels and jams the river, or calls a flop raise and jams the turn
+    const st: Built = {
+      heroPos: 'BB', villainPos: 'SB', heroRange: 'bbVsSB', villainRange: 'openSB',
+      pre: '모두 폴드, SB 3BB 오픈, 내가 BB에서 콜', lines: [], shovePrefix: 'SB', prePot: 6, checked: [], pot: 6, inv: 3,
+    };
+    if (street === 'turn') flopRaise(st, (c, r, pot) => `SB ${c} 벳, 내가 ${r}로 레이즈, SB 콜 (팟 ${pot})`, rand);
+    else barrels(st, street, 'SB', true, [[0.33, 0.6], [0.5, 0.75]], rand);
+    return st;
+  }
+  if (kind === 'btn3' || kind === 'sb3') {
+    // BTN opens, SB 3-bets, BB folds, BTN calls. btn3: hero is the BTN (IP), SB leads/jams.
+    // sb3: hero is the SB 3-bettor, c-bets the flop, then checks and the BTN jams.
+    const x = pick([10, 10.5, 11, 12], rand);
+    const heroBtn = kind === 'btn3';
+    const st: Built = heroBtn
+      ? { heroPos: 'BTN', villainPos: 'SB', heroRange: 'btnCall3Bet', villainRange: 'sb3Bet',
+          pre: `내가 BTN에서 2.5BB 오픈, SB ${fmt(x)}로 3벳, BB 폴드, 내가 콜`, lines: [], shovePrefix: 'SB', prePot: 2 * x + 1, checked: [], pot: 2 * x + 1, inv: x }
+      : { heroPos: 'SB', villainPos: 'BTN', heroRange: 'sb3Bet', villainRange: 'btnCall3Bet',
+          pre: `BTN 2.5BB 오픈, 내가 SB에서 ${fmt(x)}로 3벳, BB 폴드, BTN 콜`, lines: [], shovePrefix: '내가 체크, BTN', prePot: 2 * x + 1, checked: [], pot: 2 * x + 1, inv: x };
+    const sizes: [number, number][] = [[0.25, 0.4], [0, 0]]; // small c-bet, turn checked through before a river jam
+    if (heroBtn) barrels(st, street, 'SB', true, sizes, rand);
+    else heroBets(st, street, 'BTN', sizes, rand);
+    return st;
+  }
+  if (kind === 'fourBet') {
+    // 4-bet pot, SPR ~1-2: either hero 3-bets IP and flats the 4-bet (villain jams the flop),
+    // or hero opens, 4-bets and checks the flop (villain jams)
+    const [early, late] = pick([['HJ', 'CO'], ['HJ', 'BTN'], ['CO', 'BTN']] as [string, string][], rand);
+    const x = pick([7.5, 8, 8.5, 9], rand);
+    const y = pick([20, 21, 22, 23, 24], rand);
+    const base = { lines: [], prePot: 2 * y + 1.5, checked: [], pot: 2 * y + 1.5, inv: y };
+    if (rand() < 0.5)
+      return { ...base, heroPos: late, villainPos: early, heroRange: 'call4Bet', villainRange: 'fourBet', jam: JAM_4BET,
+        pre: `${early} 2.5BB 오픈, 내가 ${late}에서 ${fmt(x)}로 3벳, ${early} ${fmt(y)}로 4벳, 블라인드 폴드, 내가 콜`, shovePrefix: early };
+    return { ...base, heroPos: early, villainPos: late, heroRange: 'fourBet', villainRange: 'call4Bet',
+      pre: `내가 ${early}에서 2.5BB 오픈, ${late} ${fmt(x)}로 3벳, 블라인드 폴드, 내가 ${fmt(y)}로 4벳, ${late} 콜`, shovePrefix: `내가 체크, ${late}` };
   }
   const pairs: [string, string][] = [['HJ', 'CO'], ['HJ', 'BTN'], ['CO', 'BTN']];
   const [early, late] = pick(pairs, rand);
@@ -392,7 +541,8 @@ function buildTemplate(street: Street, rand: () => number): Built {
 // ------------------------------------------------------------------ villain range per street
 
 /** Categories in the villain's jamming range: always + optional ones (with inclusion probability). */
-const JAM: Record<Street, { always: Cat[]; maybe: [Cat, number][] }> = {
+interface JamRule { always: Cat[]; maybe: [Cat, number][] }
+const JAM: Record<Street, JamRule> = {
   flop: { always: ['boat', 'flush', 'straight', 'set', 'trips', 'twopair', 'overpair', 'combo'], maybe: [['tptk', 0.6], ['pairdraw', 0.5], ['fd', 0.85], ['oesd', 0.6]] },
   turn: { always: ['boat', 'flush', 'straight', 'set', 'twopair', 'combo'], maybe: [['trips', 0.7], ['overpair', 0.5], ['tptk', 0.25], ['pairdraw', 0.4], ['fd', 0.8], ['oesd', 0.6]] },
   river: { always: ['boat', 'flush', 'straight', 'set', 'twopair', 'missfd'], maybe: [['trips', 0.7], ['overpair', 0.35], ['tptk', 0.2], ['missst', 0.8]] },
@@ -401,10 +551,60 @@ const HERO_CATS: Record<PostType, Partial<Record<Street, Cat[]>>> = {
   bluffcatch: { river: ['overpair', 'tptk', 'tpwk', 'second'] },
   draw: { flop: ['combo', 'pairdraw', 'fd', 'oesd'], turn: ['combo', 'pairdraw', 'fd', 'oesd'] },
   made: { flop: ['overpair', 'tptk', 'tpwk', 'twopair'], turn: ['overpair', 'tptk', 'twopair', 'set', 'trips', 'straight'] },
+  riverStrong: { river: ['twopair', 'set', 'straight', 'flush'] },
+  overcards: { flop: ['overs'] },
+  // a pair plus a flush draw or open-ended straight draw (top pair + draw counts too)
+  comboTurn: { turn: ['tptk', 'tpwk', 'pairdraw'] },
 };
-export const TYPE_STREETS: Record<PostType, Street[]> = { bluffcatch: ['river'], draw: ['flop', 'turn'], made: ['flop', 'turn'] };
+export const TYPE_STREETS: Record<PostType, Street[]> = {
+  bluffcatch: ['river'], draw: ['flop', 'turn'], made: ['flop', 'turn'], riverStrong: ['river'], overcards: ['flop'], comboTurn: ['turn'],
+};
 const BOARD_N: Record<Street, number> = { flop: 3, turn: 4, river: 5 };
 const MIN_RANGE = 12;
+
+/** riverStrong: at least this many value combos beat hero and at least this many value combos lose to hero. */
+export const STRONG_MIN = { beats: 3, loses: 3 };
+/** comboTurn: villain flush/straight combos that were draws on the flop, at least max(n, share x value). */
+/** 4-bet pot: the jamming range is at least this share of the 4-bettor's live range. */
+export const FOURBET_JAM_MIN = 0.5;
+export const COMPLETED_MIN = { n: 4, share: 0.25 };
+
+// ------------------------------------------------------------------ board texture
+
+const maxSuit = (cs: number[]) => {
+  const n = [0, 0, 0, 0];
+  for (const c of cs) n[c & 3]!++;
+  return Math.max(n[0]!, n[1]!, n[2]!, n[3]!);
+};
+const isPaired = (cs: number[]) => new Set(cs.map((c) => c >> 2)).size < cs.length;
+/** Fewest hole cards that make a straight on this board (1, 2, or 3 = impossible). */
+function straightNeed(cs: number[]): number {
+  let m = 0;
+  for (const c of cs) m |= 1 << (c >> 2);
+  for (let r = 0; r < 13; r++) if (STR[m | (1 << r)]! >= 0) return 1;
+  for (let r = 0; r < 13; r++) for (let q = r + 1; q < 13; q++) if (STR[m | (1 << r) | (1 << q)]! >= 0) return 2;
+  return 3;
+}
+/** The turn or river changed the board: a flush or straight got possible (or one card away), or the board paired. */
+export function scaryRunout(board: Card[]): boolean {
+  return scaryInts(board.map(cardIndex));
+}
+function scaryInts(board: number[]): boolean {
+  const flop = board.slice(0, 3);
+  return (maxSuit(board) >= 3 && maxSuit(flop) < 3) || (isPaired(board) && !isPaired(flop)) || straightNeed(board) < straightNeed(flop);
+}
+/** The turn completed draws: it brought a third card of a suit or made a straight possible with fewer hole cards. */
+export function completingTurn(board: Card[]): boolean {
+  return completingInts(board.map(cardIndex));
+}
+function completingInts(board: number[]): boolean {
+  const flop = board.slice(0, 3);
+  return (maxSuit(board) >= 3 && maxSuit(flop) < 3) || straightNeed(board) < straightNeed(flop);
+}
+const BOARD_OK: Partial<Record<PostType, (board: number[]) => boolean>> = {
+  riverStrong: scaryInts,
+  comboTurn: completingInts,
+};
 
 interface Spot {
   type: PostType;
@@ -435,74 +635,108 @@ function buildSpot(type: PostType, street: Street, rand: () => number): Spot | n
     [deck[i], deck[k]] = [deck[k]!, deck[i]!];
   }
   const board = deck.slice(0, BOARD_N[street]);
+  if (BOARD_OK[type] && !BOARD_OK[type]!(board)) return null;
   const used = new Uint8Array(52);
   for (const c of board) used[c] = 1;
   const river = street === 'river';
   const prevBoard = board.slice(0, 4);
   const catOf = (c: [number, number]) => primary(classify(c, board), river, river ? classify(c, prevBoard) : undefined);
   // both players put money in on every earlier street that was not checked through: they must have had something then
-  const earlier = STREETS.slice(0, STREETS.indexOf(street)).filter((s) => !tpl.checked.includes(s));
-  const continued = (c: [number, number]) => earlier.every((s) => hadSomething(classify(c, board.slice(0, BOARD_N[s]))));
+  const earlier = STREETS.slice(0, STREETS.indexOf(street)).filter((s) => !tpl.checked.includes(s)).map((s) => board.slice(0, BOARD_N[s]));
+  const continued = (c: [number, number]) => earlier.every((b) => hadSomething(classify(c, b)));
+  const strength = (c: [number, number]) => score(masks([c[0], c[1], ...board]));
+
+  // villain: jamming range on this board, classified once (hero's card removal is applied per hero hand below)
+  const rule = tpl.jam ?? JAM[street];
+  const inRange = new Set<Cat>(rule.always);
+  for (const [c, p] of rule.maybe) if (rand() < p) inRange.add(c);
+  const liveV: [number, number][] = [];
+  const cand: { cat: Cat; h: { cls: string; c: [number, number] } }[] = [];
+  for (const h of rangeCombos(tpl.villainRange)) {
+    if (used[h.c[0]] || used[h.c[1]] || !continued(h.c)) continue;
+    liveV.push(h.c);
+    const k = catOf(h.c);
+    if (inRange.has(k)) cand.push({ cat: k, h });
+  }
+  // cheap upper bound before looking at hero hands: card removal only lowers these counts
+  if (cand.filter((x) => VALUE.has(x.cat)).length < 3 || cand.filter((x) => !VALUE.has(x.cat)).length < 3) return null;
 
   // hero: a hand from the hero's preflop range that is the requested kind of hand on this board
   const want = HERO_CATS[type][street]!;
   const byCat = new Map<Cat, [number, number][]>();
   for (const { c } of rangeCombos(tpl.heroRange)) {
     if (used[c[0]] || used[c[1]] || !continued(c)) continue;
-    if (type === 'draw' && c[0] >> 2 === c[1] >> 2) continue; // a pocket pair is not a drawing hand
+    if ((type === 'draw' || type === 'comboTurn') && c[0] >> 2 === c[1] >> 2) continue; // a pocket pair is not a drawing hand
     const k = catOf(c);
-    if (want.includes(k)) byCat.set(k, [...(byCat.get(k) ?? []), c]);
+    if (!want.includes(k)) continue;
+    if (type === 'comboTurn') {
+      const i = classify(c, board); // the pair must come with a real draw
+      if (!(i.fd || i.sd >= 2)) continue;
+    }
+    byCat.set(k, [...(byCat.get(k) ?? []), c]);
   }
   if (!byCat.size) return null;
   const cats = [...byCat.keys()];
-  const hole = pick(byCat.get(pick(cats, rand))!, rand);
-  used[hole[0]] = used[hole[1]] = 1;
 
-  // villain: jamming range on this board after card removal
-  const rule = JAM[street];
-  const inRange = new Set<Cat>(rule.always);
-  for (const [c, p] of rule.maybe) if (rand() < p) inRange.add(c);
-  const groups = new Map<Cat, { cls: string; c: [number, number] }[]>();
-  for (const h of rangeCombos(tpl.villainRange)) {
-    if (used[h.c[0]] || used[h.c[1]] || !continued(h.c)) continue;
-    const k = catOf(h.c);
-    if (inRange.has(k)) groups.set(k, [...(groups.get(k) ?? []), h]);
-  }
-  let parts = CAT_ORDER.filter((k) => groups.has(k)).map((cat) => ({ cat, hands: groups.get(cat)! }));
-  const count = (ps: typeof parts, v: boolean) => ps.filter((p) => VALUE.has(p.cat) === v).reduce((a, p) => a + p.hands.length, 0);
-  let value = count(parts, true), other = count(parts, false);
-  if (value < 3 || other < 3) return null;
+  // a few hero hands on the same board (the villain classification above is reused)
+  for (let tries = 0; tries < 3; tries++) {
+    const hole = pick(byCat.get(pick(cats, rand))!, rand);
+    const free = (c: [number, number]) => c[0] !== hole[0] && c[0] !== hole[1] && c[1] !== hole[0] && c[1] !== hole[1];
+    const groups = new Map<Cat, { cls: string; c: [number, number] }[]>();
+    for (const x of cand) if (free(x.h.c)) groups.set(x.cat, [...(groups.get(x.cat) ?? []), x.h]);
+    let parts = CAT_ORDER.filter((k) => groups.has(k)).map((cat) => ({ cat, hands: groups.get(cat)! }));
+    const count = (ps: typeof parts, v: boolean) => ps.filter((p) => VALUE.has(p.cat) === v).reduce((a, p) => a + p.hands.length, 0);
+    let value = count(parts, true), other = count(parts, false);
+    if (value < 3 || other < 3) continue;
 
-  // keep the bluff/draw share plausible
-  const strength = (c: [number, number]) => score(masks([c[0], c[1], ...board]));
-  const keep = (v: boolean, n: number, strongest: boolean) => {
-    // keep n combos of the value (v) or non-value side; whole categories stay in CAT_ORDER
-    const side = parts.filter((p) => VALUE.has(p.cat) === v).flatMap((p) => p.hands.map((h) => ({ cat: p.cat, h })));
-    const order = river
-      ? side.map((x) => ({ ...x, s: strength(x.h.c) })).sort((a, b) => (strongest ? b.s - a.s : a.s - b.s))
-      : shuffled(side, rand).sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
-    const kept = new Set(order.slice(0, n).map((x) => x.h));
-    parts = parts
-      .map((p) => (VALUE.has(p.cat) === v ? { cat: p.cat, hands: p.hands.filter((h) => kept.has(h)) } : p))
-      .filter((p) => p.hands.length);
-  };
-  let share = other / (value + other);
-  if (river) {
-    // balanced bluff share for a jam of b into p is b/(p+2b) (0.25..0.4 here); aim at 0.5x..1.6x of a balanced share
-    const target = (0.25 + rand() * 0.15) * Math.exp(Math.log(0.5) + rand() * Math.log(1.6 / 0.5));
-    if (share > target) keep(false, Math.round((target * value) / (1 - target)), false); // bluffs with the least showdown value
-    else keep(true, Math.round((other * (1 - target)) / target), true); // only the strongest value hands
-  } else {
-    // semi-bluffs at most 0.6x..1.5x the value combos; the strongest draws stay
-    const cap = Math.floor(value * (0.6 + rand() * (MAX_DRAW_RATIO - 0.6)));
-    if (other > cap) keep(false, cap, true);
+    // keep the bluff/draw share plausible
+    const keep = (v: boolean, n: number, strongest: boolean) => {
+      // keep n combos of the value (v) or non-value side; whole categories stay in CAT_ORDER
+      const side = parts.filter((p) => VALUE.has(p.cat) === v).flatMap((p) => p.hands.map((h) => ({ cat: p.cat, h })));
+      // riverStrong value is thinned at random (mixed jam frequencies), so the thinner value hero beats stays in
+      const order = river && !(v && type === 'riverStrong')
+        ? side.map((x) => ({ ...x, s: strength(x.h.c) })).sort((a, b) => (strongest ? b.s - a.s : a.s - b.s))
+        : shuffled(side, rand).sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
+      const kept = new Set(order.slice(0, n).map((x) => x.h));
+      parts = parts
+        .map((p) => (VALUE.has(p.cat) === v ? { cat: p.cat, hands: p.hands.filter((h) => kept.has(h)) } : p))
+        .filter((p) => p.hands.length);
+    };
+    if (river) {
+      // balanced bluff share for a jam of b into p is b/(p+2b) (0.25..0.4 here); aim at 0.5x..1.6x of a balanced share
+      const target = (0.25 + rand() * 0.15) * Math.exp(Math.log(0.5) + rand() * Math.log(1.6 / 0.5));
+      if (other / (value + other) > target) keep(false, Math.round((target * value) / (1 - target)), false); // bluffs with the least showdown value
+      else keep(true, Math.round((other * (1 - target)) / target), true); // only the strongest value hands (riverStrong: a random part)
+    } else {
+      // semi-bluffs at most 0.6x..1.5x the value combos; the strongest draws stay
+      const cap = Math.floor(value * (0.6 + rand() * (MAX_DRAW_RATIO - 0.6)));
+      if (other > cap) keep(false, cap, true);
+    }
+    value = count(parts, true);
+    other = count(parts, false);
+    if (value < 3 || other < 3 || value + other < MIN_RANGE) continue;
+    // 4-bet pot at SPR ~1.5-2: the 4-bettor jams most of the range, not a hand-picked slice
+    if (tpl.jam && value + other < FOURBET_JAM_MIN * liveV.filter(free).length) continue;
+    const valueHands = parts.filter((p) => VALUE.has(p.cat)).flatMap((p) => p.hands);
+    if (type === 'riverStrong') {
+      // strong but beatable: some of the value beats hero, some of it is worse than hero
+      const hs = strength(hole);
+      const beats = valueHands.filter((h) => strength(h.c) > hs).length;
+      const loses = valueHands.filter((h) => strength(h.c) < hs).length;
+      if (beats < STRONG_MIN.beats || loses < STRONG_MIN.loses) continue;
+    }
+    if (type === 'comboTurn') {
+      // many of the villain's flop draws got there on the turn
+      const flop = board.slice(0, 3); // one array, so classify() reuses its board context
+      const done = parts
+        .filter((p) => p.cat === 'flush' || p.cat === 'straight')
+        .reduce((n, p) => n + p.hands.filter((h) => { const i = classify(h.c, flop); return i.fd || i.sd >= 1; }).length, 0);
+      if (done < Math.max(COMPLETED_MIN.n, COMPLETED_MIN.share * value)) continue;
+    }
+    const equity = equityInts(hole, board, parts.flatMap((p) => p.hands.map((h) => h.c)));
+    return { type, street, tpl, hole, board, parts, equity, share: other / (value + other) };
   }
-  value = count(parts, true);
-  other = count(parts, false);
-  share = other / (value + other);
-  if (value < 3 || other < 3 || value + other < MIN_RANGE) return null;
-  const equity = equityInts(hole, board, parts.flatMap((p) => p.hands.map((h) => h.c)));
-  return { type, street, tpl, hole, board, parts, equity, share };
+  return null;
 }
 
 // ------------------------------------------------------------------ generator
@@ -542,10 +776,10 @@ function classLabel(hands: { cls: string }[]): string {
 
 export function generatePostflopQuiz(rand: () => number = Math.random, filter: PostFilter = {}): PostQuiz {
   const streets = filter.streets?.length ? filter.streets : STREETS;
-  const types: PostType[] = filter.types?.length ? filter.types : ['bluffcatch', 'draw', 'made'];
+  const types: PostType[] = filter.types?.length ? filter.types : (Object.keys(TYPE_STREETS) as PostType[]);
   const levels: QuizLevel[] = filter.levels?.length ? filter.levels : ['easy', 'normal', 'hard'];
   const combos = types.flatMap((t) => TYPE_STREETS[t].filter((s) => streets.includes(s)).map((s) => [t, s] as const));
-  if (!combos.length) throw new Error('선택한 스트리트와 유형 조합으로는 문제를 만들 수 없습니다 (블러프 캐치는 리버, 드로우·메이드 핸드는 플랍·턴)');
+  if (!combos.length) throw new Error('선택한 스트리트와 유형 조합으로는 문제를 만들 수 없습니다 (블러프 캐치·리버 강한 핸드는 리버, 드로우·메이드 핸드는 플랍·턴, 오버카드는 플랍, 턴 페어+드로우는 턴)');
   let level = pick(levels, rand);
   const side: 'call' | 'fold' = rand() < 0.5 ? 'call' : 'fold';
   const [type0] = pick(combos, rand);
@@ -568,7 +802,7 @@ export function generatePostflopQuiz(rand: () => number = Math.random, filter: P
     const story: Line[] = [
       { street: 'preflop', text: `유효 스택 ${fmt(S)}. ${tpl.pre} (팟 ${fmt(tpl.prePot)})` },
       ...tpl.lines,
-      { street, text: `${tpl.shovePrefix} 올인 ${fmt(bet)} (팟 ${fmt(pot)})` },
+      { street, text: `${tpl.shovePrefix} 올인 ${fmt(bet)} (팟 ${fmt(pot)}${tpl.potNote ? `, ${tpl.potNote}` : ''})` },
     ];
     return {
       id: `post-${street}-${hole.join('')}-${board.join('')}-${S}`,

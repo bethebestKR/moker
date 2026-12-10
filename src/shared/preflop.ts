@@ -265,7 +265,15 @@ export function instructiveHands(c: PfChart): number[] {
     const d = dominant(c, h);
     if (neighbours(h).some((n) => dominant(c, n) !== d)) out.push(h);
   }
-  return out;
+  // one step further in: pure hands next to an edge hand with the same answer ("easy" problems that still teach the edge)
+  const edge = new Set(out);
+  for (let h = 0; h < 169; h++) {
+    if (edge.has(h)) continue;
+    const d = dominant(c, h);
+    if (Math.max(...handFreqs(c, h).map((x) => x.f)) < 0.9) continue;
+    if (neighbours(h).some((n) => edge.has(n) && dominant(c, n) === d && neighbours(n).some((m) => dominant(c, m) !== d))) out.push(h);
+  }
+  return out.sort((a, b) => a - b);
 }
 
 const SUIT_PERMS = (rand: () => number) => {
@@ -327,7 +335,12 @@ export function generatePfQuiz(charts: PfChart[], rand: () => number = Math.rand
     // pick the situation type first so opens are not drowned out by the many vs-open / vs-3-bet charts
     const scen = pick([...new Set(pool.map((x) => x.scenario))], rand);
     const c = pick(pool.filter((x) => x.scenario === scen), rand);
-    const hands = instructiveHands(c);
+    let hands = instructiveHands(c);
+    if (c.scenario === 'vs3bet') {
+      // only hands the hero actually opens in this spot (otherwise the situation could never happen)
+      const rfi = charts.find((o) => o.scenario === 'rfi' && o.hero === c.hero && o.game === c.game && o.players === c.players && o.stack === c.stack && chartKind(o) === chartKind(c));
+      if (rfi) hands = hands.filter((h) => rfi.actions.some((x) => x.a !== 'limp' && x.f[h]! >= 25));
+    }
     if (!hands.length) continue;
     // weight by combos so suited/offsuit/pairs appear as often as at the table
     const tot = hands.reduce((t, h) => t + comboCount(CLASSES[h]!), 0);

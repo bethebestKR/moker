@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { evaluate, freshDeck, shuffle, type Card } from '../src/shared/cards';
 import { categoryOfScore, evalFast } from '../src/shared/fasteval';
 import {
-  BLUFF_SHARE, drawInfo, generatePostflopQuiz, heroEquity, MAX_DRAW_RATIO, POST_LEVEL_INFO, TYPE_STREETS,
+  BLUFF_SHARE, COMPLETED_MIN, completingTurn, drawInfo, FOURBET_JAM_MIN, generatePostflopQuiz, heroEquity, MAX_DRAW_RATIO,
+  POST_LEVEL_INFO, POST_TYPE_INFO, scaryRunout, STRONG_MIN, TYPE_STREETS,
   type PostQuiz, type PostType, type Street,
 } from '../src/shared/postflop';
 import { seededRand } from '../src/shared/quiz';
@@ -32,6 +33,18 @@ function bruteEquity(hole: Card[], board: Card[], range: [Card, Card][]): number
 }
 
 const allHands = (q: PostQuiz) => q.villainRange.flatMap((p) => p.hands);
+const ALL_TYPES = Object.keys(TYPE_STREETS) as PostType[];
+/** Range parts that are not value: missed draws, draws, overcards, weak pairs, air. */
+const NON_VALUE = /^(놓친|오버카드|미들 페어|약한 페어|노페어)|드로우/;
+const bluffOf = (q: PostQuiz) => q.villainRange.filter((p) => NON_VALUE.test(p.label)).reduce((a, p) => a + p.combos, 0);
+const valueHands = (q: PostQuiz) => q.villainRange.filter((p) => !NON_VALUE.test(p.label)).flatMap((p) => p.hands);
+const RANKS = '23456789TJQKA';
+const rankOf = (c: string) => RANKS.indexOf(c[0]!);
+/** Class name of a combo, e.g. ['Kh','As'] -> 'AKo'. */
+const classOf = ([a, b]: [string, string]) => {
+  const [x, y] = rankOf(a) >= rankOf(b) ? [a, b] : [b, a];
+  return x[0] === y[0] ? x[0]! + y[0]! : x[0]! + y[0]! + (x[1] === y[1] ? 's' : 'o');
+};
 
 function checkQuiz(q: PostQuiz) {
   expect(q.category).toBe('post');
@@ -167,8 +180,7 @@ describe('generatePostflopQuiz', () => {
 
   it('honours street / type / level filters', () => {
     const rand = seededRand('post-filters');
-    const types: PostType[] = ['bluffcatch', 'draw', 'made'];
-    for (const type of types)
+    for (const type of ALL_TYPES)
       for (const street of TYPE_STREETS[type])
         for (const level of ['easy', 'normal', 'hard'] as const)
           for (let i = 0; i < 3; i++) {
@@ -176,11 +188,21 @@ describe('generatePostflopQuiz', () => {
             checkQuiz(q);
             expect([q.type, q.street, q.level]).toEqual([type, street, level]);
           }
-  }, 60_000);
+  }, 120_000);
 
   it('throws a clear Korean error for impossible filters', () => {
     expect(() => generatePostflopQuiz(Math.random, { streets: ['river'], types: ['draw'] })).toThrow(/만들 수 없습니다/);
     expect(() => generatePostflopQuiz(Math.random, { streets: ['flop'], types: ['bluffcatch'] })).toThrow(/만들 수 없습니다/);
+    expect(() => generatePostflopQuiz(Math.random, { streets: ['turn', 'river'], types: ['overcards'] })).toThrow(/만들 수 없습니다/);
+    expect(() => generatePostflopQuiz(Math.random, { streets: ['flop', 'turn'], types: ['riverStrong'] })).toThrow(/만들 수 없습니다/);
+    expect(() => generatePostflopQuiz(Math.random, { streets: ['flop', 'river'], types: ['comboTurn'] })).toThrow(/만들 수 없습니다/);
+  });
+
+  it('every type has a label and a description', () => {
+    for (const t of ALL_TYPES) {
+      expect(POST_TYPE_INFO[t].label.length).toBeGreaterThan(0);
+      expect(POST_TYPE_INFO[t].desc.length).toBeGreaterThan(0);
+    }
   });
 
   it('is deterministic for a seeded rand', () => {
@@ -191,13 +213,13 @@ describe('generatePostflopQuiz', () => {
 
   it('keeps call/fold roughly balanced and covers all levels and types', () => {
     const rand = seededRand('post-balance');
-    const qs = Array.from({ length: 200 }, () => generatePostflopQuiz(rand));
+    const qs = Array.from({ length: 300 }, () => generatePostflopQuiz(rand));
     for (const q of qs) checkQuiz(q);
     const calls = qs.filter((q) => q.best === 'call').length / qs.length;
     expect(calls).toBeGreaterThan(0.35);
     expect(calls).toBeLessThan(0.65);
     for (const l of ['easy', 'normal', 'hard']) expect(qs.some((q) => q.level === l)).toBe(true);
-    for (const t of ['bluffcatch', 'draw', 'made']) expect(qs.some((q) => q.type === t)).toBe(true);
+    for (const t of ALL_TYPES) expect(qs.some((q) => q.type === t)).toBe(true);
     for (const s of ['flop', 'turn', 'river']) expect(qs.some((q) => q.street === s)).toBe(true);
   }, 60_000);
 
@@ -240,7 +262,7 @@ describe('generatePostflopQuiz', () => {
     let rivers = 0;
     for (let seed = 0; seed < 300; seed++) {
       const q = generatePostflopQuiz(seededRand(`share-${seed}`));
-      const bluff = q.villainRange.filter((p) => /^놓친|드로우/.test(p.label)).reduce((a, p) => a + p.combos, 0);
+      const bluff = bluffOf(q);
       const total = q.villainRange.reduce((a, p) => a + p.combos, 0);
       if (q.street === 'river') {
         rivers++;
@@ -254,5 +276,149 @@ describe('generatePostflopQuiz', () => {
       expect(total - bluff).toBeGreaterThanOrEqual(3);
     }
     expect(rivers).toBeGreaterThan(50);
+  }, 60_000);
+});
+
+describe('new quiz types', () => {
+  const gen = (seed: string, type: PostType, n: number) => {
+    const rand = seededRand(seed);
+    return Array.from({ length: n }, () => generatePostflopQuiz(rand, { types: [type] }));
+  };
+
+  it('riverStrong: two pair / set / straight / flush on a scary river, beatable but ahead of some value', () => {
+    const qs = gen('river-strong', 'riverStrong', 60);
+    for (const [i, q] of qs.entries()) {
+      checkQuiz(q);
+      expect(q.street).toBe('river');
+      const hero = evaluate([...q.hole, ...q.board]);
+      // two pair (2), trips/set (3), straight (4), flush (5), and the hole cards matter
+      expect([2, 3, 4, 5]).toContain(hero.category);
+      expect(hero.score).toBeGreaterThan(evaluate(q.board).score);
+      expect(scaryRunout(q.board)).toBe(true);
+      const vs = valueHands(q).map((h) => evaluate([...h, ...q.board]).score);
+      expect(vs.filter((s) => s > hero.score).length).toBeGreaterThanOrEqual(STRONG_MIN.beats);
+      expect(vs.filter((s) => s < hero.score).length).toBeGreaterThanOrEqual(STRONG_MIN.loses);
+      // value : bluff ratio within the same bounds as bluffcatch
+      const share = bluffOf(q) / allHands(q).length;
+      expect(share).toBeGreaterThanOrEqual(BLUFF_SHARE.min * q.needed - 1e-12);
+      expect(share).toBeLessThanOrEqual(BLUFF_SHARE.max * q.needed + 1e-12);
+      if (i < 10) expect(bruteEquity(q.hole, q.board, allHands(q))).toBeCloseTo(q.equity, 12);
+    }
+    expect(qs.some((q) => q.best === 'call')).toBe(true);
+    expect(qs.some((q) => q.best === 'fold')).toBe(true);
+  }, 60_000);
+
+  it('overcards: flop jam in a 3-bet / 4-bet pot or over a check-raise, hero holds two unpaired overcards', () => {
+    const qs = gen('overcards', 'overcards', 60);
+    for (const q of qs) {
+      checkQuiz(q);
+      expect(q.street).toBe('flop');
+      const top = Math.max(...q.board.map(rankOf));
+      expect(rankOf(q.hole[0]!)).not.toBe(rankOf(q.hole[1]!));
+      for (const c of q.hole) expect(rankOf(c)).toBeGreaterThan(top);
+      // no real flush draw or open-ender (a backdoor or a gutshot is fine)
+      const d = drawInfo(q.hole, q.board);
+      expect(d.fd).toBe(false);
+      expect(d.sd).toBeLessThan(2);
+      expect(q.story.map((l) => l.text).join(' ')).toMatch(/3벳|4벳|체크레이즈/);
+      // SPR math: the jam is at most 2x pot (checked in checkQuiz) and the spot lands in a level band
+      expect(Math.abs(q.equity - q.needed)).toBeGreaterThanOrEqual(0.015);
+    }
+    expect(bruteEquity(qs[0]!.hole, qs[0]!.board, allHands(qs[0]!))).toBeCloseTo(qs[0]!.equity, 12);
+    expect(qs.some((q) => q.best === 'call')).toBe(true);
+    expect(qs.some((q) => q.best === 'fold')).toBe(true);
+  }, 120_000);
+
+  it('comboTurn: pair + real draw on a turn that completed many villain draws', () => {
+    const qs = gen('combo-turn', 'comboTurn', 60);
+    for (const [i, q] of qs.entries()) {
+      checkQuiz(q);
+      expect(q.street).toBe('turn');
+      expect(completingTurn(q.board)).toBe(true);
+      // hero: unpaired hole cards, one of them pairs the board, plus a flush draw or an open-ender
+      expect(rankOf(q.hole[0]!)).not.toBe(rankOf(q.hole[1]!));
+      expect(q.hole.some((h) => q.board.some((b) => b[0] === h[0]))).toBe(true);
+      const d = drawInfo(q.hole, q.board);
+      expect(d.fd || d.sd >= 2).toBe(true);
+      // villain: flush / straight combos that were draws on the flop
+      const flop = q.board.slice(0, 3);
+      const done = q.villainRange
+        .filter((p) => /^(플러시|스트레이트) \(/.test(p.label))
+        .flatMap((p) => p.hands)
+        .filter((h) => { const x = drawInfo(h, flop); return x.fd || x.sd >= 1; }).length;
+      const value = valueHands(q).length;
+      expect(done).toBeGreaterThanOrEqual(Math.max(COMPLETED_MIN.n, COMPLETED_MIN.share * value));
+      expect(bluffOf(q)).toBeLessThanOrEqual(MAX_DRAW_RATIO * value);
+      if (i < 10) expect(bruteEquity(q.hole, q.board, allHands(q))).toBeCloseTo(q.equity, 12);
+    }
+    expect(qs.some((q) => q.best === 'call')).toBe(true);
+    expect(qs.some((q) => q.best === 'fold')).toBe(true);
+  }, 60_000);
+
+  it('new templates appear: SB vs BB both ways, BTN vs SB 3-bet pot, 4-bet pot, BB check-raise', () => {
+    const rand = seededRand('templates');
+    const qs = Array.from({ length: 400 }, () => generatePostflopQuiz(rand));
+    const pre = (q: PostQuiz) => q.story[0]!.text;
+    expect(qs.some((q) => q.heroPos === 'SB' && q.villainPos === 'BB' && /SB에서 3BB 오픈/.test(pre(q)))).toBe(true);
+    expect(qs.some((q) => q.heroPos === 'BB' && q.villainPos === 'SB' && /SB 3BB 오픈/.test(pre(q)))).toBe(true);
+    expect(qs.some((q) => q.heroPos === 'BTN' && q.villainPos === 'SB' && /SB .*3벳/.test(pre(q)))).toBe(true);
+    expect(qs.some((q) => q.heroPos === 'SB' && q.villainPos === 'BTN' && /SB에서 .*3벳/.test(pre(q)))).toBe(true);
+    expect(qs.some((q) => /4벳/.test(pre(q)))).toBe(true);
+    expect(qs.some((q) => q.street === 'flop' && /체크레이즈, \w+ 올인/.test(q.story.at(-1)!.text))).toBe(true);
+  }, 60_000);
+
+  it('4-bet pot: flop only, low SPR, villain jams most of a plausible 4-bet / 4-bet-call range', () => {
+    const classes = (spec: string[]) => new Set(spec);
+    const FOUR_BET = classes(['AA', 'KK', 'QQ', 'AKs', 'AKo', 'A5s', 'A4s']);
+    const CALL_4BET = classes(['QQ', 'JJ', 'TT', 'AKs', 'AQs', 'AJs', 'KQs', 'AKo']);
+    const combosOf = (set: Set<string>) => {
+      const out: [string, string][] = [];
+      const deck = freshDeck();
+      for (let i = 0; i < deck.length; i++) for (let j = i + 1; j < deck.length; j++) {
+        const h: [string, string] = [deck[i]!, deck[j]!];
+        if (set.has(classOf(h))) out.push(h);
+      }
+      return out;
+    };
+    const rand = seededRand('four-bet');
+    let n = 0;
+    for (let i = 0; i < 400 && n < 25; i++) {
+      const q = generatePostflopQuiz(rand, { streets: ['flop'] });
+      if (!/4벳/.test(q.story[0]!.text)) continue;
+      n++;
+      checkQuiz(q);
+      expect(q.street).toBe('flop');
+      const villain4Bet = !/내가 [\d.]+BB로 4벳/.test(q.story[0]!.text);
+      const range = villain4Bet ? FOUR_BET : CALL_4BET;
+      const hero = villain4Bet ? CALL_4BET : FOUR_BET;
+      expect(hero.has(classOf(q.hole as [string, string]))).toBe(true);
+      for (const h of allHands(q)) expect(range.has(classOf(h))).toBe(true);
+      // low SPR: the flop jam (= the effective stack behind) is at most 2x the pot
+      expect(q.bet / q.pot).toBeLessThanOrEqual(2 + 1e-9);
+      expect(q.pot).toBeGreaterThanOrEqual(41.5);
+      if (villain4Bet) {
+        // the 4-bettor jams at least half of the live range (not a hand-picked slice)
+        const dead = new Set([...q.hole, ...q.board]);
+        const live = combosOf(range).filter(([a, b]) => !dead.has(a) && !dead.has(b)).length;
+        expect(allHands(q).length).toBeGreaterThanOrEqual(FOURBET_JAM_MIN * live);
+      }
+    }
+    expect(n).toBeGreaterThanOrEqual(10);
+  }, 60_000);
+
+  it('each new type generates in under 20ms on average', () => {
+    for (const type of ['riverStrong', 'overcards', 'comboTurn'] as PostType[]) {
+      const rand = seededRand(`speed-${type}`);
+      generatePostflopQuiz(rand, { types: [type] }); // warm-up
+      const n = 40;
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) generatePostflopQuiz(rand, { types: [type] });
+      expect((performance.now() - t0) / n).toBeLessThan(20);
+    }
+    const rand = seededRand('speed-all');
+    const n = 100;
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) generatePostflopQuiz(rand);
+    expect((performance.now() - t0) / n).toBeLessThan(20);
   }, 60_000);
 });
